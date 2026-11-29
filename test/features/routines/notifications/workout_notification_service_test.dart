@@ -292,7 +292,8 @@ void main() {
       ),
       labels,
     );
-    expect(scheduled()['channelId'], 'workout_controls');
+    expect(scheduled()['channelId'], 'workout_controls_v2');
+    expect(scheduled()['importance'], Importance.defaultImportance.value);
     expect(scheduled()['playSound'], isFalse);
     expect(scheduled()['enableVibration'], isFalse);
     expect(scheduled()['ongoing'], isTrue);
@@ -325,9 +326,29 @@ void main() {
 
       expect(
         calls.where((c) => c.method == 'deleteNotificationChannel').map((c) => c.arguments),
-        ['rest_alarm'],
+        ['rest_alarm', 'workout_controls'],
       );
     });
+  });
+
+  test('The controls are not filed as silent, so the lock screen shows them', () async {
+    await LocalWorkoutNotificationService().showControls(
+      WorkoutControls(
+        title: 'wger – Timer',
+        body: 'Next: Bench press',
+        payload: payload,
+        isTimer: true,
+        chronometerAt: DateTime.now().add(const Duration(minutes: 2)),
+        chronometerCountsDown: true,
+      ),
+      labels,
+    );
+
+    expect(shown()['channelId'], 'workout_controls_v2');
+    expect(shown()['importance'], Importance.defaultImportance.value);
+    expect(shown()['playSound'], isFalse);
+    expect(shown()['enableVibration'], isFalse);
+    expect(shown()['onlyAlertOnce'], isTrue);
   });
 
   test('The alarm says next to the app name that the rest is over', () async {

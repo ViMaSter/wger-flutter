@@ -290,7 +290,6 @@ void main() {
     expect(added.single.repetitions, 5);
     expect(added.single.weight, 100);
     expect(container.read(gymStateProvider).progressOf(first).done, isTrue);
-    expect(tester.widget<TextField>(field(first, 'reps')).enabled, isFalse);
     expect(find.byKey(const ValueKey('rest-bar')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('rest-bar-skip')));
@@ -331,6 +330,75 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rest-bar-min')));
       await tester.pump();
       expect(endsAt(), now.add(const Duration(seconds: 120)));
+    });
+  });
+
+  testWidgets('a checked set can be edited, the rest keeps running', (tester) async {
+    when(logRepo.deleteLocalDrift(any)).thenAnswer((_) async {});
+    final now = DateTime.utc(2026, 11, 22, 10);
+    await withClock(Clock.fixed(now), () async {
+      await pumpList(tester);
+      final first = firstExerciseRows.first;
+      await tester.tap(find.byKey(ValueKey('$first-done')));
+      await tester.pumpAndSettle();
+      final endsAt = container.read(gymStateProvider).restEndsAt;
+
+      await tester.enterText(field(first, 'reps'), '7');
+      await tester.pump();
+      expect(find.byIcon(Icons.save_outlined), findsOneWidget, reason: 'Unsaved edit');
+      expect(added, hasLength(1), reason: 'Nothing saved while typing');
+
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(added, hasLength(2));
+      expect((added.last.repetitions, added.last.weight), (7, 100));
+      verify(logRepo.deleteLocalDrift('log-1'));
+      expect(container.read(gymStateProvider).progressOf(first).done, isTrue);
+      expect(container.read(gymStateProvider).restEndsAt, endsAt);
+      expect(find.byIcon(Icons.save_outlined), findsNothing);
+
+      // The save button saves instead of unchecking
+      await tester.enterText(field(first, 'weight'), '105');
+      await tester.tap(find.byKey(ValueKey('$first-done')));
+      await tester.pumpAndSettle();
+      expect((added.last.repetitions, added.last.weight), (7, 105));
+      verify(logRepo.deleteLocalDrift('log-2'));
+      expect(container.read(gymStateProvider).progressOf(first).done, isTrue);
+      expect(container.read(gymStateProvider).restEndsAt, endsAt);
+    });
+  });
+
+  testWidgets('min and max of the rest follow the set checked last', (tester) async {
+    final now = DateTime.utc(2026, 11, 22, 10);
+    await withClock(Clock.fixed(now), () async {
+      final blocks = container.read(gymStateProvider).logPagesBySlotEntry;
+      for (final page in blocks.first) {
+        page.setConfigData!.maxRestTime = 180;
+      }
+      for (final page in blocks[1]) {
+        page.setConfigData!
+          ..restTime = 60
+          ..maxRestTime = 240;
+      }
+      await pumpList(tester);
+      await tester.tap(find.byKey(ValueKey('${firstExerciseRows.first}-done')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(ValueKey('${blocks[1].first.key}-done')));
+      await tester.tap(find.byKey(ValueKey('${blocks[1].first.key}-done')));
+      await tester.pumpAndSettle();
+
+      // The first rest was still running, its end stays
+      DateTime? endsAt() => container.read(gymStateProvider).restEndsAt;
+      expect(endsAt(), now.add(const Duration(seconds: 120)));
+
+      await tester.tap(find.byKey(const ValueKey('rest-bar-max')));
+      await tester.pump();
+      expect(endsAt(), now.add(const Duration(seconds: 240)));
+
+      await tester.tap(find.byKey(const ValueKey('rest-bar-min')));
+      await tester.pump();
+      expect(endsAt(), now.add(const Duration(seconds: 60)));
     });
   });
 

@@ -671,6 +671,8 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
                 onLog: (reps, weight) =>
                     notifier.logSetAt(page.key, repetitions: reps, weight: weight),
                 onUnlog: () => notifier.unlogSetAt(page.key),
+                onEdit: (reps, weight) =>
+                    notifier.editLoggedSetAt(page.key, repetitions: reps, weight: weight),
                 onRemove: () => _remove(
                   logged: loggedAt(page) != null,
                   () => notifier.removeListRow(
@@ -692,6 +694,8 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
               onPlateMath: (weight) => _plateMath(weight, unit),
               onLog: (_, _) async {},
               onUnlog: () => notifier.removeExtraSet(slotEntryId, index),
+              onEdit: (reps, weight) =>
+                  notifier.editExtraSet(slotEntryId, index, repetitions: reps, weight: weight),
               onRemove: () => _remove(
                 logged: true,
                 () => notifier.removeListRow(
@@ -956,6 +960,11 @@ class SetRow extends StatefulWidget {
   final Future<void> Function(num? repetitions, num? weight) onLog;
   final Future<void> Function() onUnlog;
 
+  /// Saves changed values of the logged set, when the row is left, the
+  /// keyboard submitted or the save button tapped. Without it a logged row
+  /// can't be edited.
+  final Future<void> Function(num? repetitions, num? weight)? onEdit;
+
   /// Values entered before for this set, they win over [defaults]
   final RowDraft? draft;
 
@@ -980,6 +989,7 @@ class SetRow extends StatefulWidget {
     required this.onUnlog,
     this.draft,
     this.onDraft,
+    this.onEdit,
     this.profile,
     this.onPlateMath,
     this.onRemove,
@@ -1043,22 +1053,44 @@ class _SetRowState extends State<SetRow> {
     return text.isEmpty ? null : localizedNumberFormat(context).tryParse(text);
   }
 
-  Future<void> _toggle() async {
+  /// Whether the fields of the logged set hold other values than saved
+  bool get _changedAfterLog {
+    final logged = widget.logged;
+    return logged != null &&
+        (_parse(_weight) != logged.weight || _parse(_reps) != logged.repetitions);
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
     if (_busy) {
       return;
     }
     setState(() => _busy = true);
     try {
-      if (widget.logged == null) {
-        await widget.onLog(_parse(_reps), _parse(_weight));
-      } else {
-        await widget.onUnlog();
-      }
+      await action();
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
+  }
+
+  Future<void> _toggle() => _run(() async {
+    if (widget.logged == null) {
+      await widget.onLog(_parse(_reps), _parse(_weight));
+    } else if (_changedAfterLog && widget.onEdit != null) {
+      await widget.onEdit!(_parse(_reps), _parse(_weight));
+    } else {
+      await widget.onUnlog();
+    }
+  });
+
+  /// Saves the edited values of a logged set, nothing if they are unchanged
+  Future<void> _saveEdit() async {
+    final onEdit = widget.onEdit;
+    if (onEdit == null || !_changedAfterLog) {
+      return;
+    }
+    await _run(() => onEdit(_parse(_reps), _parse(_weight)));
   }
 
   @override
@@ -1069,6 +1101,8 @@ class _SetRowState extends State<SetRow> {
     final weight = _parse(_weight);
     final reps = _parse(_reps);
     final done = widget.logged != null;
+    final editable = !done || widget.onEdit != null;
+    final unsaved = done && _changedAfterLog;
 
     final heavier = weight != null && (previous == null || weight > (previous.weight ?? 0));
     final moreReps = reps != null && (previous == null || reps > previous.repetitions);
@@ -1095,14 +1129,17 @@ class _SetRowState extends State<SetRow> {
         child: TextField(
           key: ValueKey('${widget.rowKey}-$suffix'),
           controller: controller,
-          enabled: !done,
+          enabled: editable,
           textAlign: TextAlign.center,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [LocalizedDecimalInputFormatter(format.symbols.DECIMAL_SEP)],
           onChanged: (_) {
             setState(() => _edited = true);
-            widget.onDraft?.call(_parse(_weight), _parse(_reps));
+            if (!done) {
+              widget.onDraft?.call(_parse(_weight), _parse(_reps));
+            }
           },
+          onSubmitted: done ? (_) => _saveEdit() : null,
           style: theme.textTheme.titleMedium,
           decoration: InputDecoration(
             isDense: true,
@@ -1122,51 +1159,66 @@ class _SetRowState extends State<SetRow> {
       key: ValueKey('${widget.rowKey}-row'),
       behavior: HitTestBehavior.opaque,
       onLongPress: widget.onRemove,
-      child: Container(
-        color: done ? theme.colorScheme.surfaceContainerHighest : null,
-        child: Row(
-          children: [
-            Expanded(
-              flex: 3,
-              child: Text(
-                previousText(),
-                key: ValueKey('${widget.rowKey}-previous'),
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            if (widget.onPlateMath case final onPlateMath?)
-              SizedBox(
-                width: _plateColumnWidth,
-                child: IconButton(
-                  key: ValueKey('${widget.rowKey}-plates'),
-                  padding: EdgeInsets.zero,
-                  tooltip: AppLocalizations.of(context).weightProfile,
-                  onPressed: () => onPlateMath(weight),
-                  icon: Icon(
-                    reachable ? Icons.fitness_center : Icons.warning_amber_rounded,
-                    size: 20,
-                    color: reachable ? theme.colorScheme.onSurfaceVariant : theme.colorScheme.error,
+      // Leaving the row saves the edits of a logged set, not moving between
+      // its weight and repetitions
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: (focused) {
+          if (!focused) {
+            _saveEdit();
+          }
+        },
+        child: Container(
+          color: done ? theme.colorScheme.surfaceContainerHighest : null,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text(
+                  previousText(),
+                  key: ValueKey('${widget.rowKey}-previous'),
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-              )
-            else
-              const SizedBox(width: _plateColumnWidth),
-            Expanded(flex: 2, child: cell(_weight, 'weight', green: heavier)),
-            Expanded(flex: 2, child: cell(_reps, 'reps', green: moreReps)),
-            SizedBox(
-              width: 48,
-              child: IconButton(
-                key: ValueKey('${widget.rowKey}-done'),
-                onPressed: _busy ? null : _toggle,
-                icon: Icon(
-                  done ? Icons.check_box : Icons.check_box_outline_blank,
-                  color: done ? theme.colorScheme.primary : null,
+              ),
+              if (widget.onPlateMath case final onPlateMath?)
+                SizedBox(
+                  width: _plateColumnWidth,
+                  child: IconButton(
+                    key: ValueKey('${widget.rowKey}-plates'),
+                    padding: EdgeInsets.zero,
+                    tooltip: AppLocalizations.of(context).weightProfile,
+                    onPressed: () => onPlateMath(weight),
+                    icon: Icon(
+                      reachable ? Icons.fitness_center : Icons.warning_amber_rounded,
+                      size: 20,
+                      color: reachable
+                          ? theme.colorScheme.onSurfaceVariant
+                          : theme.colorScheme.error,
+                    ),
+                  ),
+                )
+              else
+                const SizedBox(width: _plateColumnWidth),
+              Expanded(flex: 2, child: cell(_weight, 'weight', green: heavier)),
+              Expanded(flex: 2, child: cell(_reps, 'reps', green: moreReps)),
+              SizedBox(
+                width: 48,
+                child: IconButton(
+                  key: ValueKey('${widget.rowKey}-done'),
+                  onPressed: _busy ? null : _toggle,
+                  icon: Icon(
+                    unsaved
+                        ? Icons.save_outlined
+                        : (done ? Icons.check_box : Icons.check_box_outline_blank),
+                    color: done ? theme.colorScheme.primary : null,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -175,7 +175,12 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
   static const _notificationId = 1;
   static const _reminderId = 2;
   static const _restWarningId = 3;
-  static const _controlsChannelId = 'workout_controls';
+  // Default importance, but without sound or vibration: on low importance
+  // Android files it under "silent", which the lock screen hides by default
+  // and the shade folds away. Android fixes a channel's importance when
+  // creating it, hence the new id.
+  static const _controlsChannelId = 'workout_controls_v2';
+  static const _legacyControlsChannelId = 'workout_controls';
   static const _reminderChannelId = 'workout_reminder';
   // Plays on the alarm stream, so it sounds with the ringer on vibrate or
   // silent. Android fixes a channel's sound when creating it, hence the new id.
@@ -263,15 +268,18 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
             }
           },
         )
-        .then((_) => _deleteLegacyAlarmChannel());
+        .then((_) => _deleteLegacyChannels());
   }
 
-  /// The old alarm channel used the notification stream, muted with the ringer
-  Future<void> _deleteLegacyAlarmChannel() async {
-    try {
-      await _android?.deleteNotificationChannel(channelId: _legacyAlarmChannelId);
-    } catch (e) {
-      _logger.warning('Could not delete the old rest alarm channel: $e');
+  /// The old alarm channel used the notification stream, muted with the
+  /// ringer; the old controls channel was silent, hidden on the lock screen
+  Future<void> _deleteLegacyChannels() async {
+    for (final channelId in [_legacyAlarmChannelId, _legacyControlsChannelId]) {
+      try {
+        await _android?.deleteNotificationChannel(channelId: channelId);
+      } catch (e) {
+        _logger.warning('Could not delete the old channel $channelId: $e');
+      }
     }
   }
 
@@ -322,8 +330,8 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
           audioAttributesUsage: alarm.silent
               ? AudioAttributesUsage.notification
               : AudioAttributesUsage.alarm,
-          importance: alarm.silent ? Importance.low : Importance.high,
-          priority: alarm.silent ? Priority.low : Priority.high,
+          importance: alarm.silent ? Importance.defaultImportance : Importance.high,
+          priority: alarm.silent ? Priority.defaultPriority : Priority.high,
           // A silent one stands in for the controls, the timer replaces them,
           // so both stay like them
           ongoing: alarm.silent || alarm.isTimer,
@@ -384,8 +392,8 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
         android: AndroidNotificationDetails(
           _controlsChannelId,
           labels.controlsChannel,
-          importance: Importance.low,
-          priority: Priority.low,
+          importance: Importance.defaultImportance,
+          priority: Priority.defaultPriority,
           ongoing: true,
           autoCancel: false,
           // A rest timer becomes a Live Update: a chip in the status bar,

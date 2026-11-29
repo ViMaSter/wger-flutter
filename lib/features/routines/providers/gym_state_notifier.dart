@@ -860,6 +860,64 @@ class GymStateNotifier extends _$GymStateNotifier {
     }
   }
 
+  /// Corrects the set logged on the log page [slotPageKey] in the list
+  /// layout: the old row is replaced by a new one with [repetitions] and
+  /// [weight]. The rest keeps running as it is.
+  Future<void> editLoggedSetAt(String slotPageKey, {num? repetitions, num? weight}) async {
+    final old = state.progressOf(slotPageKey).loggedEntry;
+    if (old == null) {
+      return;
+    }
+    final log = await _resubmit(old, repetitions: repetitions, weight: weight);
+    if (log == null) {
+      return;
+    }
+    // A copy, see [markSlotPageAsDone]
+    _updateProgress(slotPageKey, (p) => p.copyWith(loggedEntry: log.copyWith()));
+  }
+
+  /// Like [editLoggedSetAt] for the extra set at [index] of [slotEntryId]
+  Future<void> editExtraSet(
+    int slotEntryId,
+    int index, {
+    num? repetitions,
+    num? weight,
+  }) async {
+    final old = state.extraLogs[slotEntryId]?.elementAtOrNull(index);
+    if (old == null) {
+      return;
+    }
+    final log = await _resubmit(old, repetitions: repetitions, weight: weight);
+    if (log == null) {
+      return;
+    }
+    // The extra sets may have changed during the write
+    final logs = [...?state.extraLogs[slotEntryId]];
+    final at = logs.indexWhere((l) => identical(l, old));
+    if (at < 0) {
+      return;
+    }
+    logs[at] = log;
+    state = state.copyWith(extraLogs: {...state.extraLogs, slotEntryId: logs});
+    _saveProgress();
+  }
+
+  /// Saves [old] with [repetitions] and [weight] as a new row, keeping its
+  /// date and session, and deletes the old row. The new one is written first,
+  /// so a failed write leaves the old set in place. Null if nothing changed.
+  Future<Log?> _resubmit(Log old, {num? repetitions, num? weight}) async {
+    if (old.repetitions == repetitions && old.weight == weight) {
+      return null;
+    }
+    final log = old.copyWith()
+      ..id = null
+      ..repetitions = repetitions
+      ..weight = weight;
+    await ref.read(workoutLogProvider).addEntry(log, dayId: state.dayId);
+    await _deleteLog(old);
+    return log;
+  }
+
   /// Undoes logging the set of the log page [slotPageKey], deleting its row
   Future<void> unlogSetAt(String slotPageKey) async {
     await _deleteLog(state.progressOf(slotPageKey).loggedEntry);
@@ -1088,8 +1146,21 @@ class GymStateNotifier extends _$GymStateNotifier {
     final timerPage = state.getSlotEntryPageByIndex(slotPage.pageIndex + 1);
     final isNewEntry = previousEntry?.id != log?.id;
     if (isNewEntry && timerPage?.type == SlotPageType.timer) {
-      _updateProgress(timerPage!.key, (p) => p.copyWith(timerStartedAt: clock.now()));
+      _startRestOn(timerPage!);
     }
+  }
+
+  /// Starts the rest of [timerPage], unless the countdown on screen still
+  /// runs: then the new rest ends when that one would have, so only what the
+  /// rest belongs to (its minimum and maximum) changes, not the time left.
+  void _startRestOn(SlotPageEntry timerPage) {
+    final now = clock.now();
+    final runningEnd = state.restEndsAt;
+    final duration = state.restDurationFor(timerPage);
+    final startedAt = runningEnd != null && runningEnd.isAfter(now) && duration != null
+        ? runningEnd.subtract(duration)
+        : now;
+    _updateProgress(timerPage.key, (p) => p.copyWith(timerStartedAt: startedAt));
   }
 
   /// Replaces the exercise everywhere in the workout, also where it was added

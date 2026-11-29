@@ -1481,6 +1481,102 @@ void main() {
       expect(notifier.state.progressOf(keyOf(2)).loggedEntry, isNull);
     });
 
+    test(
+      'Checking a set during a running rest keeps its time left, then moves to the set',
+      () async {
+        final start = DateTime.utc(2026, 11, 29, 12);
+        await withClock(
+          Clock.fixed(start),
+          () => notifier.logSetAt(keyOf(2), repetitions: 9, weight: 42.5),
+        );
+        final firstEnd = notifier.state.restEndsAt!;
+
+        await withClock(
+          Clock.fixed(start.add(const Duration(seconds: 30))),
+          () => notifier.logSetAt(keyOf(4), repetitions: 9, weight: 42.5),
+        );
+
+        expect(notifier.state.currentPage, 5, reason: 'Min and max follow the set just checked');
+        expect(notifier.state.restEndsAt, isNotNull);
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(firstEnd), isTrue);
+      },
+    );
+
+    test('Checking a set after the rest ran out starts a new one', () async {
+      final start = DateTime.utc(2026, 11, 29, 12);
+      await withClock(
+        Clock.fixed(start),
+        () => notifier.logSetAt(keyOf(2), repetitions: 9, weight: 42.5),
+      );
+      final firstEnd = notifier.state.restEndsAt!;
+
+      // Exactly at its end, the rest is at zero
+      await withClock(
+        Clock.fixed(firstEnd),
+        () => notifier.logSetAt(keyOf(4), repetitions: 9, weight: 42.5),
+      );
+
+      expect(notifier.state.restStartedAt!.isAtSameMomentAs(firstEnd), isTrue);
+    });
+
+    test('Editing a logged set replaces its row and leaves the rest alone', () async {
+      final start = DateTime.utc(2026, 11, 29, 12);
+      await withClock(
+        Clock.fixed(start),
+        () => notifier.logSetAt(keyOf(2), repetitions: 9, weight: 42.5),
+      );
+      final restStart = notifier.state.restStartedAt;
+      final original = added.single;
+
+      await withClock(
+        Clock.fixed(start.add(const Duration(seconds: 40))),
+        () => notifier.editLoggedSetAt(keyOf(2), repetitions: 8, weight: 45),
+      );
+
+      expect(added, hasLength(2));
+      final replacement = added.last;
+      expect((replacement.repetitions, replacement.weight), (8, 45));
+      expect(replacement.date, original.date, reason: 'Keeps when the set was done');
+      verify(logRepo.deleteLocalDrift('log-1'));
+      verifyNever(logRepo.updateLocalDrift(any));
+      expect(notifier.state.progressOf(keyOf(2)).loggedEntry!.id, 'log-2');
+      expect(notifier.state.progressOf(keyOf(2)).done, isTrue);
+      expect(notifier.state.currentPage, 3);
+      expect(notifier.state.restStartedAt, restStart);
+    });
+
+    test('Editing a logged set can clear its weight', () async {
+      await notifier.logSetAt(keyOf(2), repetitions: 9, weight: 42.5);
+
+      await notifier.editLoggedSetAt(keyOf(2), repetitions: 9, weight: null);
+
+      expect(added.last.weight, isNull);
+      expect(notifier.state.progressOf(keyOf(2)).loggedEntry!.weight, isNull);
+    });
+
+    test('Editing a logged set without changes writes nothing', () async {
+      await notifier.logSetAt(keyOf(2), repetitions: 9, weight: 42.5);
+
+      await notifier.editLoggedSetAt(keyOf(2), repetitions: 9, weight: 42.5);
+
+      expect(added, hasLength(1));
+      verifyNever(logRepo.deleteLocalDrift(any));
+    });
+
+    test('Editing an extra set replaces its row in place', () async {
+      final slotEntryId = notifier.state.getSlotEntryPageByIndex(2)!.setConfigData!.slotEntryId;
+      await notifier.logExtraSet(slotEntryId, repetitions: 8, weight: 40);
+      await notifier.logExtraSet(slotEntryId, repetitions: 7, weight: 40);
+
+      await notifier.editExtraSet(slotEntryId, 0, repetitions: 6, weight: 50);
+
+      verify(logRepo.deleteLocalDrift('log-1'));
+      expect(notifier.state.extraLogs[slotEntryId]!.map((l) => (l.id, l.repetitions)), [
+        ('log-3', 6),
+        ('log-2', 7),
+      ]);
+    });
+
     test('Extra sets are logged for the slot entry and can be removed', () async {
       final slotEntryId = notifier.state.getSlotEntryPageByIndex(2)!.setConfigData!.slotEntryId;
 
