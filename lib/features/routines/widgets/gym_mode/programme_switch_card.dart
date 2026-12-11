@@ -25,8 +25,7 @@ import 'package:wger/features/routines/providers/muscle_overload_notifier.dart';
 import 'package:wger/l10n/generated/app_localizations.dart';
 
 /// The overload per muscle group of the running workout, null (as data)
-/// unless it is the first session of its day after a programme switch or
-/// with progressive overload turned off
+/// with progressive overload turned off or nothing to compare with
 AsyncValue<MuscleOverloadPlan?> watchMuscleOverloadPlan(WidgetRef ref) {
   final args = ref.watch(
     gymStateProvider.select((s) {
@@ -40,7 +39,6 @@ AsyncValue<MuscleOverloadPlan?> watchMuscleOverloadPlan(WidgetRef ref) {
       }
       return (
         routineId: s.routine.id!,
-        routineStart: s.routine.start,
         before: s.workoutStart,
         entries: PlannedEntries([
           for (final block in s.logPagesBySlotEntry)
@@ -56,15 +54,14 @@ AsyncValue<MuscleOverloadPlan?> watchMuscleOverloadPlan(WidgetRef ref) {
   return ref.watch(
     muscleOverloadPlanProvider(
       routineId: args.routineId,
-      routineStart: args.routineStart,
       before: args.before,
       entries: args.entries,
     ),
   );
 }
 
-/// Shown above the exercises on the first session of a day after a
-/// programme switch: which session the muscle groups are compared with,
+/// Shown above the exercises: which earlier session the muscle groups are
+/// compared with,
 /// today's planned volume of each against it, and the ones that stay short
 class ProgrammeSwitchCard extends StatelessWidget {
   final MuscleOverloadPlan plan;

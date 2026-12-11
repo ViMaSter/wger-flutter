@@ -78,7 +78,58 @@ void main() {
     });
   });
 
+  group('loggableWeight', () {
+    test('the closest weight with two decimals, half up', () {
+      expect(loggableWeight(5.625), 5.63);
+      expect(loggableWeight(1.875), 1.88);
+      expect(loggableWeight(0.3125), 0.31);
+      expect(loggableWeight(36.875), 36.88);
+      expect(loggableWeight(40), 40);
+      // Not rounded twice: 0.3149 is closer to 0.31
+      expect(loggableWeight(0.3149), 0.31);
+    });
+  });
+
   group('loadoutFor', () {
+    test('a stack: a weight as logged finds the exact add-ons', () {
+      const tower = WeightProfile(
+        id: 't',
+        name: 'Cable tower',
+        kind: WeightProfileKind.linear,
+        base: 5,
+        step: 5,
+        max: 100,
+        bonus: [0.625, 0.625],
+      );
+
+      // 5.625 is logged as 5.63
+      final one = loadoutFor(tower, 5.63)!;
+      expect(one.pin, 5);
+      expect(one.addOns, [0.625]);
+      expect(one.total, 5.625);
+      // 6.25 needs both add-ons, it is no pin of its own
+      expect(loadoutFor(tower, 6.25)!.addOns, [0.625, 0.625]);
+      // A pin wins over add-ons for the same weight
+      expect(loadoutFor(tower, 10)!.addOns, isEmpty);
+      // Half a hundredth is the limit
+      expect(loadoutFor(tower, 5.64), isNull);
+    });
+
+    test('plates: a weight as logged finds the plates', () {
+      const bar = WeightProfile(
+        id: 'b',
+        name: 'b',
+        kind: WeightProfileKind.plates,
+        base: 7.625,
+        plates: [1.25, 2.5],
+      );
+
+      // 7.625 + 2 × 2.5 = 12.625, logged as 12.63
+      expect(loadoutFor(bar, 12.63)!.perSide, [2.5]);
+      expect(loadoutFor(bar, 12.62)!.perSide, [2.5]);
+      expect(loadoutFor(bar, 12.64), isNull);
+    });
+
     test('a stack: the pin and the fewest add-ons', () {
       expect(
         loadoutFor(stack, 40),
@@ -136,7 +187,10 @@ void main() {
       );
 
       expect(loadoutFor(rack, 1.8754)!.fixed, 1.875);
-      expect(loadoutFor(rack, 1.87), isNull);
+      // As a log stores it, two decimals: either neighbour is that weight
+      expect(loadoutFor(rack, 1.88)!.fixed, 1.875);
+      expect(loadoutFor(rack, 1.87)!.fixed, 1.875);
+      expect(loadoutFor(rack, 1.86), isNull);
     });
 
     test('fixed: a pair matches the logged total and says so', () {

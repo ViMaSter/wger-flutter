@@ -46,7 +46,13 @@ void main() {
   late SetConfigData setConfig;
 
   void lastSessionWas(List<(num, num?)> sets) {
-    when(logRepo.getLastSessionLogsByExercise(any, before: anyNamed('before'))).thenAnswer(
+    when(
+      logRepo.getLastSessionLogsByExercise(
+        any,
+        before: anyNamed('before'),
+        routineId: anyNamed('routineId'),
+      ),
+    ).thenAnswer(
       (_) async => [
         for (final (reps, weight) in sets)
           Log(exerciseId: setConfig.exerciseId, repetitions: reps, weight: weight)

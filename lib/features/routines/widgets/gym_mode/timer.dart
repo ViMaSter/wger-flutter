@@ -223,7 +223,10 @@ class _TimerCountdownWidgetState extends ConsumerState<TimerCountdownWidget> {
                     tooltip: minimum == null ? 'Reset to min' : 'Reset to ${minimum}s (min)',
                     onPressed: minimum == null
                         ? null
-                        : () => notifier.resetRest(Duration(seconds: minimum)),
+                        : () => notifier.resetRest(
+                            Duration(seconds: minimum),
+                            preset: RestPreset.min,
+                          ),
                     icon: const Icon(Icons.timer),
                   ),
                   IconButton(
@@ -231,7 +234,10 @@ class _TimerCountdownWidgetState extends ConsumerState<TimerCountdownWidget> {
                     tooltip: maximum == null ? 'Reset to max' : 'Reset to ${maximum}s (max)',
                     onPressed: maximum == null
                         ? null
-                        : () => notifier.resetRest(Duration(seconds: maximum)),
+                        : () => notifier.resetRest(
+                            Duration(seconds: maximum),
+                            preset: RestPreset.max,
+                          ),
                     icon: const Icon(Icons.timer_outlined),
                   ),
                 ],

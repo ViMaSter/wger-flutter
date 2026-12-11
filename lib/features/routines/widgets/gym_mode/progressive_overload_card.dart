@@ -35,6 +35,9 @@ AsyncValue<OverloadSuggestions> watchOverloadSuggestions(
   SetConfigData setConfig,
 ) {
   final workoutStart = ref.watch(gymStateProvider.select((s) => s.workoutStart));
+  final routineId = ref.watch(
+    gymStateProvider.select((s) => s.isInitialized ? s.routine.id : null),
+  );
   // Last time's extra sets don't raise the bar, only as many sets as planned
   final plannedSets = ref.watch(
     gymStateProvider.select(
@@ -50,6 +53,7 @@ AsyncValue<OverloadSuggestions> watchOverloadSuggestions(
       minReps: setConfig.repetitions,
       maxReps: setConfig.maxRepetitions,
       plannedSets: plannedSets == 0 ? null : plannedSets,
+      routineId: routineId,
     ),
   );
 }

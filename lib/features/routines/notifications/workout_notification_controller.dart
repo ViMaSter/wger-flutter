@@ -323,7 +323,7 @@ class WorkoutNotificationController {
             final current = state.getSlotEntryPageByIndex();
             final maxRest = maxRestForPage(current);
             if (current?.key == payload.restSlotKey && maxRest != null) {
-              notifier.resetRest(maxRest);
+              notifier.resetRest(maxRest, preset: RestPreset.max);
             }
         }
       } catch (e) {

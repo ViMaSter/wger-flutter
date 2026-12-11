@@ -17,6 +17,7 @@ _WeightProfile _$WeightProfileFromJson(Map<String, dynamic> json) => _WeightProf
   fixed: (json['fixed'] as List<dynamic>?)?.map((e) => e as num).toList() ?? const [],
   pair: json['pair'] as bool? ?? false,
   bonus: (json['bonus'] as List<dynamic>?)?.map((e) => e as num).toList() ?? const [],
+  assists: json['assists'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$WeightProfileToJson(_WeightProfile instance) => <String, dynamic>{
@@ -30,6 +31,7 @@ Map<String, dynamic> _$WeightProfileToJson(_WeightProfile instance) => <String, 
   'fixed': instance.fixed,
   'pair': instance.pair,
   'bonus': instance.bonus,
+  'assists': instance.assists,
 };
 
 const _$WeightProfileKindEnumMap = {

@@ -157,6 +157,36 @@ void main() {
     });
   });
 
+  testWidgets('the editor marks equipment that assists', (tester) async {
+    await tester.runAsync(() async {
+      final notifier = container.read(weightProfilesProvider.notifier);
+      await notifier.upsertProfile(
+        const WeightProfile(
+          id: 'machine',
+          name: 'Dip machine',
+          kind: WeightProfileKind.linear,
+          base: 7,
+          step: 7,
+          max: 84,
+        ),
+      );
+      await notifier.assign(7, 'machine');
+    });
+    await pumpSheet(tester, weight: 21);
+
+    await tester.tap(find.byKey(const ValueKey('weight-profile-edit')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('weight-profile-assists')));
+    await tester.tap(find.byKey(const ValueKey('weight-profile-assists')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('weight-profile-save')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+
+    final state = await tester.runAsync(() => container.read(weightProfilesProvider.future));
+    expect(state!.profileFor(7)!.assists, isTrue);
+  });
+
   testWidgets('creates a stack with repeated add-ons and assigns it', (tester) async {
     await pumpSheet(tester, weight: 40);
     expect(find.byKey(const ValueKey('weight-profile-none')), findsOneWidget);

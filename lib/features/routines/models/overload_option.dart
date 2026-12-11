@@ -18,6 +18,7 @@
 
 import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:wger/features/routines/bodyweight_load.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/weight_profile.dart';
 
@@ -136,8 +137,16 @@ class OverloadSuggestions {
   final List<num> knownWeights;
 
   /// The volume of the planned sets of the previous session, the one every
-  /// option beats
+  /// option beats, in load ([loadSpace])
   final num baselineVolume;
+
+  /// How logged weights relate to the load moved: assisted and bodyweight
+  /// exercises are compared in load, everything else as logged
+  final LoadSpace loadSpace;
+
+  /// [lastSession] as sets in load, each with the bodyweight of its day; null
+  /// when they are the logged sets
+  final List<OverloadSet>? lastSessionLoads;
 
   const OverloadSuggestions({
     required this.lastSession,
@@ -146,5 +155,7 @@ class OverloadSuggestions {
     this.profile,
     this.knownWeights = const [],
     this.baselineVolume = 0,
+    this.loadSpace = LoadSpace.plain,
+    this.lastSessionLoads,
   });
 }

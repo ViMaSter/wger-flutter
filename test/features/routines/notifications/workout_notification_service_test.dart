@@ -228,7 +228,7 @@ void main() {
       final call = calls.singleWhere((c) => c.method == 'zonedSchedule').arguments as Map;
       // The id of the controls, so no second notification
       expect(call['id'], 1);
-      expect(scheduled()['channelId'], 'rest_alarm_v2');
+      expect(scheduled()['channelId'], 'rest_alarm_v3');
       expect(scheduled()['playSound'], isTrue);
       expect(scheduled()['enableVibration'], isTrue);
       expect(scheduled()['requestPromotedOngoing'], isTrue);
@@ -278,7 +278,7 @@ void main() {
     final service = LocalWorkoutNotificationService();
 
     await service.scheduleRestAlarm(alarm(), labels);
-    expect(scheduled()['channelId'], 'rest_alarm_v2');
+    expect(scheduled()['channelId'], 'rest_alarm_v3');
     expect(scheduled()['playSound'], isTrue);
 
     calls.clear();
@@ -300,33 +300,52 @@ void main() {
     expect(scheduled()['autoCancel'], isFalse);
   });
 
-  group('Sounds with the ringer on vibrate or silent', () {
-    test('The rest alarm plays on the alarm stream', () async {
+  group('Plays on the notification stream, never the alarm stream', () {
+    test('The rest alarm', () async {
       await LocalWorkoutNotificationService().scheduleRestAlarm(alarm(), labels);
 
-      expect(scheduled()['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
+      expect(scheduled()['audioAttributesUsage'], AudioAttributesUsage.notification.value);
     });
 
-    test('So does the warning before the end of the rest', () async {
+    test('The warning before the end of the rest', () async {
       await LocalWorkoutNotificationService().scheduleRestWarning(
         RestWarning(
           at: DateTime.now().add(const Duration(minutes: 2)),
-          title: 'Rest ends in 30 s',
+          title: 'Rest ends in 15 s',
           body: 'Next: Bench press',
         ),
         labels,
       );
 
-      expect(scheduled()['channelId'], 'rest_alarm_v2');
-      expect(scheduled()['audioAttributesUsage'], AudioAttributesUsage.alarm.value);
+      expect(scheduled()['channelId'], 'rest_alarm_v3');
+      expect(scheduled()['audioAttributesUsage'], AudioAttributesUsage.notification.value);
     });
 
-    test('Removes the old channel on the notification stream', () async {
+    test('No warning without the exact alarm permission, it could come late', () async {
+      exactAllowed = false;
+
+      await LocalWorkoutNotificationService().scheduleRestWarning(
+        RestWarning(
+          at: DateTime.now().add(const Duration(minutes: 2)),
+          title: 'Rest ends in 15 s',
+          body: 'Next: Bench press',
+        ),
+        labels,
+      );
+
+      expect(calls.where((c) => c.method == 'zonedSchedule'), isEmpty);
+      expect(
+        calls.where((c) => c.method == 'cancel').map((c) => (c.arguments as Map)['id']),
+        [3],
+      );
+    });
+
+    test('Removes the old channels, among them the one on the alarm stream', () async {
       await LocalWorkoutNotificationService().initialize(labels);
 
       expect(
         calls.where((c) => c.method == 'deleteNotificationChannel').map((c) => c.arguments),
-        ['rest_alarm', 'workout_controls'],
+        ['rest_alarm', 'rest_alarm_v2', 'workout_controls'],
       );
     });
   });

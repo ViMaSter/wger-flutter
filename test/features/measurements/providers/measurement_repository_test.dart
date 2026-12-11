@@ -1128,4 +1128,56 @@ void main() {
       expect(parent.children.map((c) => c.id), ['sys', 'dia']);
     });
   });
+
+  group('getBodyWeightsKg', () {
+    Future<void> category(String id, {required bool official, String unit = 'kg'}) =>
+        repo.addLocalDriftCategory(
+          MeasurementCategory(
+            id: id,
+            name: id,
+            unit: unit,
+            metricType: MetricType.bodyWeight,
+            isOfficial: official,
+          ),
+        );
+    Future<void> entry(String categoryId, DateTime date, num value, {String? unit}) => db
+        .into(db.measurementEntryTable)
+        .insert(
+          MeasurementEntry(
+            id: '$categoryId-${date.toIso8601String()}',
+            categoryId: categoryId,
+            date: date,
+            value: value,
+            notes: '',
+            extraData: unit == null ? null : {'unit': unit},
+          ).toCompanion(),
+        );
+
+    test('the official body weight in kg, oldest first', () async {
+      await category('official', official: true);
+      await category('other', official: false);
+      await entry('official', DateTime.utc(2026, 11, 20, 7), 92);
+      await entry('official', DateTime.utc(2026, 11, 1, 7), 198.42, unit: 'lb');
+      await entry('other', DateTime.utc(2026, 11, 10, 7), 50);
+
+      final readings = await repo.getBodyWeightsKg();
+
+      expect(
+        [for (final r in readings) r.date.toUtc()],
+        [
+          DateTime.utc(2026, 11, 1, 7),
+          DateTime.utc(2026, 11, 20, 7),
+        ],
+      );
+      expect(readings.first.kg, closeTo(90, 0.01), reason: 'lb in kg');
+      expect(readings.last.kg, 92);
+    });
+
+    test('empty before the official category arrived', () async {
+      await category('other', official: false);
+      await entry('other', DateTime.utc(2026, 11, 10, 7), 50);
+
+      expect(await repo.getBodyWeightsKg(), isEmpty);
+    });
+  });
 }

@@ -190,11 +190,11 @@ void main() {
   });
 
   group('the warning before the end of the rest', () {
-    test('is scheduled with gym mode on screen too, 30 seconds before the end', () async {
+    test('is scheduled with gym mode on screen too, 15 seconds before the end', () async {
       await startRest();
       final warning =
           verify(service.scheduleRestWarning(captureAny, any)).captured.single as RestWarning;
-      expect(warning.at.isAtSameMomentAs(now.add(const Duration(seconds: 90))), isTrue);
+      expect(warning.at.isAtSameMomentAs(now.add(const Duration(seconds: 105))), isTrue);
       clearInteractions(service);
 
       // Unlike the rest alarm it stays, the platform sounds it in front too

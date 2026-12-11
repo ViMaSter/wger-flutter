@@ -49,7 +49,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Programme switch'), findsOneWidget);
+    expect(find.text('Muscle groups'), findsOneWidget);
     expect(find.textContaining('11/21/2026'), findsOneWidget);
     expect(find.text('Chest: 1,335 vs 1,285'), findsOneWidget);
     expect(find.text('Quads: 2,533 short within the planned ranges'), findsOneWidget);

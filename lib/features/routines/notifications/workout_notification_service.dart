@@ -182,10 +182,11 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
   static const _controlsChannelId = 'workout_controls_v2';
   static const _legacyControlsChannelId = 'workout_controls';
   static const _reminderChannelId = 'workout_reminder';
-  // Plays on the alarm stream, so it sounds with the ringer on vibrate or
-  // silent. Android fixes a channel's sound when creating it, hence the new id.
-  static const _alarmChannelId = 'rest_alarm_v2';
-  static const _legacyAlarmChannelId = 'rest_alarm';
+  // Plays on the notification stream, so it follows the ringer and never
+  // sounds like an alarm clock. Android fixes a channel's sound when creating
+  // it, hence the new id.
+  static const _alarmChannelId = 'rest_alarm_v3';
+  static const _legacyAlarmChannelIds = ['rest_alarm', 'rest_alarm_v2'];
   static const _restEndCategory = 'workout_rest_end';
   static const _restEndNoLogCategory = 'workout_rest_end_no_log';
   static const _actionTasksChannel = MethodChannel('de.wger.flutter/notification_actions');
@@ -271,10 +272,10 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
         .then((_) => _deleteLegacyChannels());
   }
 
-  /// The old alarm channel used the notification stream, muted with the
-  /// ringer; the old controls channel was silent, hidden on the lock screen
+  /// The previous alarm channel played on the alarm stream; the old controls
+  /// channel was silent, hidden on the lock screen
   Future<void> _deleteLegacyChannels() async {
-    for (final channelId in [_legacyAlarmChannelId, _legacyControlsChannelId]) {
+    for (final channelId in [..._legacyAlarmChannelIds, _legacyControlsChannelId]) {
       try {
         await _android?.deleteNotificationChannel(channelId: channelId);
       } catch (e) {
@@ -327,9 +328,7 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
         android: AndroidNotificationDetails(
           alarm.silent ? _controlsChannelId : _alarmChannelId,
           alarm.silent ? labels.controlsChannel : labels.alarmChannel,
-          audioAttributesUsage: alarm.silent
-              ? AudioAttributesUsage.notification
-              : AudioAttributesUsage.alarm,
+          audioAttributesUsage: AudioAttributesUsage.notification,
           importance: alarm.silent ? Importance.defaultImportance : Importance.high,
           priority: alarm.silent ? Priority.defaultPriority : Priority.high,
           // A silent one stands in for the controls, the timer replaces them,
@@ -487,7 +486,7 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
         android: AndroidNotificationDetails(
           _alarmChannelId,
           labels.alarmChannel,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
+          audioAttributesUsage: AudioAttributesUsage.notification,
           importance: Importance.high,
           priority: Priority.high,
         ),
@@ -499,21 +498,24 @@ class LocalWorkoutNotificationService implements WorkoutNotificationService {
   @override
   Future<void> scheduleRestWarning(RestWarning warning, WorkoutNotificationLabels labels) async {
     await _ensureInitialized(labels);
-    final exact = await canScheduleExactAlarms();
+    // An inexact alarm may come minutes late, after the rest is over: a
+    // warning at the wrong time is worse than none
+    if (!await canScheduleExactAlarms()) {
+      await _plugin.cancel(id: _restWarningId);
+      return;
+    }
     await _plugin.zonedSchedule(
       id: _restWarningId,
       scheduledDate: tz.TZDateTime.from(warning.at, tz.UTC),
       title: warning.title,
       body: warning.body,
-      androidScheduleMode: exact
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       notificationDetails: NotificationDetails(
         // The channel of the rest alarm, so both sound the same
         android: AndroidNotificationDetails(
           _alarmChannelId,
           labels.alarmChannel,
-          audioAttributesUsage: AudioAttributesUsage.alarm,
+          audioAttributesUsage: AudioAttributesUsage.notification,
           importance: Importance.high,
           priority: Priority.high,
           category: AndroidNotificationCategory.alarm,

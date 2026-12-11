@@ -1583,6 +1583,17 @@ class MockAppLocalizations extends _i1.Mock implements _i2.AppLocalizations {
           as String);
 
   @override
+  String get workoutNotificationRestMax =>
+      (super.noSuchMethod(
+            Invocation.getter(#workoutNotificationRestMax),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.getter(#workoutNotificationRestMax),
+            ),
+          )
+          as String);
+
+  @override
   String get workoutNotificationNotLoggedTitle =>
       (super.noSuchMethod(
             Invocation.getter(#workoutNotificationNotLoggedTitle),
@@ -6282,6 +6293,39 @@ class MockAppLocalizations extends _i1.Mock implements _i2.AppLocalizations {
           as String);
 
   @override
+  String get weightProfileAssists =>
+      (super.noSuchMethod(
+            Invocation.getter(#weightProfileAssists),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.getter(#weightProfileAssists),
+            ),
+          )
+          as String);
+
+  @override
+  String get weightProfileAssistsHint =>
+      (super.noSuchMethod(
+            Invocation.getter(#weightProfileAssistsHint),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.getter(#weightProfileAssistsHint),
+            ),
+          )
+          as String);
+
+  @override
+  String get gymModeAssist =>
+      (super.noSuchMethod(
+            Invocation.getter(#gymModeAssist),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.getter(#gymModeAssist),
+            ),
+          )
+          as String);
+
+  @override
   String get weightProfilePairHint =>
       (super.noSuchMethod(
             Invocation.getter(#weightProfilePairHint),
@@ -6420,6 +6464,39 @@ class MockAppLocalizations extends _i1.Mock implements _i2.AppLocalizations {
             returnValue: _i3.dummyValue<String>(
               this,
               Invocation.method(#workoutNotificationExtendRest, [seconds]),
+            ),
+          )
+          as String);
+
+  @override
+  String workoutNotificationShortenRest(int? seconds) =>
+      (super.noSuchMethod(
+            Invocation.method(#workoutNotificationShortenRest, [seconds]),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.method(#workoutNotificationShortenRest, [seconds]),
+            ),
+          )
+          as String);
+
+  @override
+  String workoutNotificationTimer(String? appName) =>
+      (super.noSuchMethod(
+            Invocation.method(#workoutNotificationTimer, [appName]),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.method(#workoutNotificationTimer, [appName]),
+            ),
+          )
+          as String);
+
+  @override
+  String workoutNotificationTimerExpired(String? appName) =>
+      (super.noSuchMethod(
+            Invocation.method(#workoutNotificationTimerExpired, [appName]),
+            returnValue: _i3.dummyValue<String>(
+              this,
+              Invocation.method(#workoutNotificationTimerExpired, [appName]),
             ),
           )
           as String);

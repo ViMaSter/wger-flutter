@@ -257,6 +257,14 @@ class _WeightProfileEditorState extends State<WeightProfileEditor> {
                 selected: {_draft.kind},
                 onSelectionChanged: (s) => setState(() => _draft = _draft.copyWith(kind: s.first)),
               ),
+              SwitchListTile(
+                key: const ValueKey('weight-profile-assists'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(i18n.weightProfileAssists),
+                subtitle: Text(i18n.weightProfileAssistsHint),
+                value: _draft.assists,
+                onChanged: (v) => setState(() => _draft = _draft.copyWith(assists: v)),
+              ),
               ...switch (_draft.kind) {
                 WeightProfileKind.plates => [
                   number(

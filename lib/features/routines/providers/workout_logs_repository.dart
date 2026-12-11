@@ -27,6 +27,7 @@ import 'package:wger/core/json.dart';
 import 'package:wger/database/powersync/database.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/session.dart';
+import 'package:wger/features/routines/models/weight_profile.dart';
 
 final workoutLogRepositoryProvider = Provider<WorkoutLogRepository>((ref) {
   final db = ref.read(driftPowerSyncDatabase);
@@ -304,8 +305,18 @@ class WorkoutLogRepository {
     return deleted > 0;
   });
 
+  /// Logs store two decimals: a weight with more (an add-on of 0.625) would
+  /// be refused by the server on upload, so every write goes through here
+  void _roundWeight(Log log) {
+    final weight = log.weight;
+    if (weight != null) {
+      log.weight = loggableWeight(weight);
+    }
+  }
+
   Future<void> updateLocalDrift(Log log) async {
     _logger.finer('Updating local workout log entry ${log.id}');
+    _roundWeight(log);
     final stmt = _db.update(_db.workoutLogTable)..where((t) => t.id.equals(log.id!));
     await stmt.write(log.toCompanion());
   }
@@ -322,6 +333,7 @@ class WorkoutLogRepository {
   /// up with an orphan session locally.
   Future<void> addLocalDrift(Log log, {int? dayId}) async {
     _logger.finer('Adding local workout log entry ${log.date}');
+    _roundWeight(log);
 
     await _db.transaction(() async {
       log.sessionId ??= await _sessionIdFor(log, dayId: dayId);

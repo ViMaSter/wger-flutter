@@ -60,6 +60,29 @@ void main() {
     expect(overloadMuscles(overheadTricepsExtension), ['Triceps']);
   });
 
+  test("scores the reverse pec deck as shoulders, not wger's chest", () {
+    final reversePecDeck = _exercise(
+      uuid: '6b537206-4c1c-40b5-9294-f8a6d88030fb',
+      muscles: [_muscle(1, 'Chest')],
+    );
+
+    expect(overloadMuscles(reversePecDeck), ['Shoulders']);
+  });
+
+  test("scores the leg press as quads and glutes, not wger's hamstrings and calves", () {
+    final legPress = _exercise(
+      uuid: '66a42396-c207-44da-bc75-758a89d32404',
+      muscles: [
+        _muscle(1, 'Hamstrings'),
+        _muscle(2, 'Calves'),
+        _muscle(3, 'Glutes'),
+        _muscle(4, 'Quads'),
+      ],
+    );
+
+    expect(overloadMuscles(legPress), ['Quads', 'Glutes']);
+  });
+
   test('keeps wger tags over a filling override once wger has some', () {
     const pecDeckRearDeltFly = 'e797ca42-f9fc-480a-8f48-7f6905978c72';
 

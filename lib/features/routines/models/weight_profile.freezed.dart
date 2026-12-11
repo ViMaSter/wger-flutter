@@ -27,7 +27,10 @@ mixin _$WeightProfile {
 /// hand (e.g. dumbbells)
  bool get pair;/// Add-ons of a [WeightProfileKind.linear] stack, each usable once. Repeat
 /// an entry for several of the same size, e.g. [0.625, 0.625].
- List<num> get bonus;
+ List<num> get bonus;/// Whether the equipment helps instead of loading, e.g. the counterweight
+/// of an assisted dip or pull-up machine. The load of a set is then the
+/// bodyweight minus the logged weight (LoadSpace in bodyweight_load.dart).
+ bool get assists;
 /// Create a copy of WeightProfile
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -41,20 +44,20 @@ $WeightProfileCopyWith<WeightProfile> get copyWith => _$WeightProfileCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as WeightProfile;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WeightProfile&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.base, _this.base) || other.base == _this.base)&&(identical(other.step, _this.step) || other.step == _this.step)&&(identical(other.max, _this.max) || other.max == _this.max)&&const DeepCollectionEquality().equals(other.plates, _this.plates)&&const DeepCollectionEquality().equals(other.fixed, _this.fixed)&&(identical(other.pair, _this.pair) || other.pair == _this.pair)&&const DeepCollectionEquality().equals(other.bonus, _this.bonus));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is WeightProfile&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.base, _this.base) || other.base == _this.base)&&(identical(other.step, _this.step) || other.step == _this.step)&&(identical(other.max, _this.max) || other.max == _this.max)&&const DeepCollectionEquality().equals(other.plates, _this.plates)&&const DeepCollectionEquality().equals(other.fixed, _this.fixed)&&(identical(other.pair, _this.pair) || other.pair == _this.pair)&&const DeepCollectionEquality().equals(other.bonus, _this.bonus)&&(identical(other.assists, _this.assists) || other.assists == _this.assists));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as WeightProfile;
-  return Object.hash(runtimeType,_this.id,_this.name,_this.kind,_this.base,_this.step,_this.max,const DeepCollectionEquality().hash(_this.plates),const DeepCollectionEquality().hash(_this.fixed),_this.pair,const DeepCollectionEquality().hash(_this.bonus));
+  return Object.hash(runtimeType,_this.id,_this.name,_this.kind,_this.base,_this.step,_this.max,const DeepCollectionEquality().hash(_this.plates),const DeepCollectionEquality().hash(_this.fixed),_this.pair,const DeepCollectionEquality().hash(_this.bonus),_this.assists);
 }
 
 @override
 String toString() {
   final _this = this as WeightProfile;
-  return 'WeightProfile(id: ${_this.id}, name: ${_this.name}, kind: ${_this.kind}, base: ${_this.base}, step: ${_this.step}, max: ${_this.max}, plates: ${_this.plates}, fixed: ${_this.fixed}, pair: ${_this.pair}, bonus: ${_this.bonus})';
+  return 'WeightProfile(id: ${_this.id}, name: ${_this.name}, kind: ${_this.kind}, base: ${_this.base}, step: ${_this.step}, max: ${_this.max}, plates: ${_this.plates}, fixed: ${_this.fixed}, pair: ${_this.pair}, bonus: ${_this.bonus}, assists: ${_this.assists})';
 }
 
 
@@ -65,7 +68,7 @@ abstract mixin class $WeightProfileCopyWith<$Res>  {
   factory $WeightProfileCopyWith(WeightProfile value, $Res Function(WeightProfile) _then) = _$WeightProfileCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, WeightProfileKind kind, num base, num? step, num? max, List<num> plates, List<num> fixed, bool pair, List<num> bonus
+ String id, String name, WeightProfileKind kind, num base, num? step, num? max, List<num> plates, List<num> fixed, bool pair, List<num> bonus, bool assists
 });
 
 
@@ -82,7 +85,7 @@ class _$WeightProfileCopyWithImpl<$Res>
 
 /// Create a copy of WeightProfile
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? kind = null,Object? base = null,Object? step = freezed,Object? max = freezed,Object? plates = null,Object? fixed = null,Object? pair = null,Object? bonus = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? kind = null,Object? base = null,Object? step = freezed,Object? max = freezed,Object? plates = null,Object? fixed = null,Object? pair = null,Object? bonus = null,Object? assists = null,}) {
   return _then(WeightProfile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -94,7 +97,8 @@ as num?,plates: null == plates ? _self.plates : plates // ignore: cast_nullable_
 as List<num>,fixed: null == fixed ? _self.fixed : fixed // ignore: cast_nullable_to_non_nullable
 as List<num>,pair: null == pair ? _self.pair : pair // ignore: cast_nullable_to_non_nullable
 as bool,bonus: null == bonus ? _self.bonus : bonus // ignore: cast_nullable_to_non_nullable
-as List<num>,
+as List<num>,assists: null == assists ? _self.assists : assists // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -176,10 +180,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus,  bool assists)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _WeightProfile() when $default != null:
-return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus);case _:
+return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus,_that.assists);case _:
   return orElse();
 
 }
@@ -197,10 +201,10 @@ return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus,  bool assists)  $default,) {final _that = this;
 switch (_that) {
 case _WeightProfile():
-return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus);}
+return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus,_that.assists);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -214,10 +218,10 @@ return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  WeightProfileKind kind,  num base,  num? step,  num? max,  List<num> plates,  List<num> fixed,  bool pair,  List<num> bonus,  bool assists)?  $default,) {final _that = this;
 switch (_that) {
 case _WeightProfile() when $default != null:
-return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus);case _:
+return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_that.plates,_that.fixed,_that.pair,_that.bonus,_that.assists);case _:
   return null;
 
 }
@@ -229,7 +233,7 @@ return $default(_that.id,_that.name,_that.kind,_that.base,_that.step,_that.max,_
 @JsonSerializable()
 
 class _WeightProfile extends WeightProfile {
-  const _WeightProfile({required this.id, required this.name, required this.kind, this.base = 0, this.step, this.max,  List<num> plates = const [],  List<num> fixed = const [], this.pair = false,  List<num> bonus = const []}): _plates = plates,_fixed = fixed,_bonus = bonus,super._();
+  const _WeightProfile({required this.id, required this.name, required this.kind, this.base = 0, this.step, this.max,  List<num> plates = const [],  List<num> fixed = const [], this.pair = false,  List<num> bonus = const [], this.assists = false}): _plates = plates,_fixed = fixed,_bonus = bonus,super._();
   factory _WeightProfile.fromJson(Map<String, dynamic> json) => _$WeightProfileFromJson(json);
 
 @override final  String id;
@@ -276,6 +280,10 @@ class _WeightProfile extends WeightProfile {
   return EqualUnmodifiableListView(_bonus);
 }
 
+/// Whether the equipment helps instead of loading, e.g. the counterweight
+/// of an assisted dip or pull-up machine. The load of a set is then the
+/// bodyweight minus the logged weight (LoadSpace in bodyweight_load.dart).
+@override@JsonKey() final  bool assists;
 
 /// Create a copy of WeightProfile
 /// with the given fields replaced by the non-null parameter values.
@@ -290,18 +298,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WeightProfile&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.base, base) || other.base == base)&&(identical(other.step, step) || other.step == step)&&(identical(other.max, max) || other.max == max)&&const DeepCollectionEquality().equals(other.plates, _plates)&&const DeepCollectionEquality().equals(other.fixed, _fixed)&&(identical(other.pair, pair) || other.pair == pair)&&const DeepCollectionEquality().equals(other.bonus, _bonus));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _WeightProfile&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.base, base) || other.base == base)&&(identical(other.step, step) || other.step == step)&&(identical(other.max, max) || other.max == max)&&const DeepCollectionEquality().equals(other.plates, _plates)&&const DeepCollectionEquality().equals(other.fixed, _fixed)&&(identical(other.pair, pair) || other.pair == pair)&&const DeepCollectionEquality().equals(other.bonus, _bonus)&&(identical(other.assists, assists) || other.assists == assists));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,name,kind,base,step,max,const DeepCollectionEquality().hash(_plates),const DeepCollectionEquality().hash(_fixed),pair,const DeepCollectionEquality().hash(_bonus));
+    return Object.hash(runtimeType,id,name,kind,base,step,max,const DeepCollectionEquality().hash(_plates),const DeepCollectionEquality().hash(_fixed),pair,const DeepCollectionEquality().hash(_bonus),assists);
 }
 
 @override
 String toString() {
-    return 'WeightProfile(id: $id, name: $name, kind: $kind, base: $base, step: $step, max: $max, plates: $plates, fixed: $fixed, pair: $pair, bonus: $bonus)';
+    return 'WeightProfile(id: $id, name: $name, kind: $kind, base: $base, step: $step, max: $max, plates: $plates, fixed: $fixed, pair: $pair, bonus: $bonus, assists: $assists)';
 }
 
 
@@ -312,7 +320,7 @@ abstract mixin class _$WeightProfileCopyWith<$Res> implements $WeightProfileCopy
   factory _$WeightProfileCopyWith(_WeightProfile value, $Res Function(_WeightProfile) _then) = __$WeightProfileCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, WeightProfileKind kind, num base, num? step, num? max, List<num> plates, List<num> fixed, bool pair, List<num> bonus
+ String id, String name, WeightProfileKind kind, num base, num? step, num? max, List<num> plates, List<num> fixed, bool pair, List<num> bonus, bool assists
 });
 
 
@@ -329,7 +337,7 @@ class __$WeightProfileCopyWithImpl<$Res>
 
 /// Create a copy of WeightProfile
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? kind = null,Object? base = null,Object? step = freezed,Object? max = freezed,Object? plates = null,Object? fixed = null,Object? pair = null,Object? bonus = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? kind = null,Object? base = null,Object? step = freezed,Object? max = freezed,Object? plates = null,Object? fixed = null,Object? pair = null,Object? bonus = null,Object? assists = null,}) {
   return _then(_WeightProfile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -341,7 +349,8 @@ as num?,plates: null == plates ? _self._plates : plates // ignore: cast_nullable
 as List<num>,fixed: null == fixed ? _self._fixed : fixed // ignore: cast_nullable_to_non_nullable
 as List<num>,pair: null == pair ? _self.pair : pair // ignore: cast_nullable_to_non_nullable
 as bool,bonus: null == bonus ? _self._bonus : bonus // ignore: cast_nullable_to_non_nullable
-as List<num>,
+as List<num>,assists: null == assists ? _self.assists : assists // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

@@ -29,6 +29,7 @@ import 'package:wger/database/powersync/database.dart';
 import 'package:wger/features/measurements/models/measurement_bucket.dart';
 import 'package:wger/features/measurements/models/measurement_category.dart';
 import 'package:wger/features/measurements/models/measurement_entry.dart';
+import 'package:wger/features/measurements/models/unit_conversion.dart';
 
 final measurementRepositoryProvider = Provider<MeasurementRepository>((ref) {
   final db = ref.read(driftPowerSyncDatabase);
@@ -473,6 +474,24 @@ class MeasurementRepository {
   DateTime _parseDbDate(String value) {
     final parsed = DateTime.parse(value);
     return parsed.isUtc ? parsed.toLocal() : parsed;
+  }
+
+  /// Every reading of the official body weight in kg, oldest first, empty
+  /// before the category arrived. For the load of bodyweight exercises, which
+  /// needs the bodyweight of each day a set was logged.
+  Future<List<({DateTime date, double kg})>> getBodyWeightsKg() async {
+    final category = await watchOfficialBodyWeightCategory().first;
+    if (category == null) {
+      return const [];
+    }
+    final entries =
+        await (_db.select(_db.measurementEntryTable)
+              ..where((t) => t.categoryId.equals(category.id!))
+              ..orderBy([(t) => OrderingTerm.asc(t.date)]))
+            .get();
+    return [
+      for (final e in entries) (date: e.date, kg: e.valueIn('kg', categoryUnit: category.unit)),
+    ];
   }
 
   /// One-shot snapshot of all categories with their children, without their

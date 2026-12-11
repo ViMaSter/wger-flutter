@@ -118,7 +118,11 @@ void main() {
 
     // No earlier session, so no progressive overload options
     when(
-      mockLogRepo.getLastSessionLogsByExercise(any, before: anyNamed('before')),
+      mockLogRepo.getLastSessionLogsByExercise(
+        any,
+        before: anyNamed('before'),
+        routineId: anyNamed('routineId'),
+      ),
     ).thenAnswer((_) async => []);
 
     // Past logs on the log page come from this stream (per exercise). Reuse the

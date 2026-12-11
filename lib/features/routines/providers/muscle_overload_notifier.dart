@@ -77,42 +77,26 @@ bool countsForMuscleOverload(SetConfigData config) {
 }
 
 /// The overload per muscle group for the day of [entries] of routine [routineId] in
-/// the workout started at [before], null unless it is the first session of
-/// that day since [routineStart] (a programme switch, or the same routine
-/// started again) and something was trained before it.
+/// the workout started at [before], null unless something was trained before.
+/// Offered on every session, whatever the routine and its dates.
 ///
 /// [entries] are the day's planned exercises. Today's muscle groups are
-/// compared to the session before the switch that overlaps them the most.
+/// compared to the recent session, of any routine, that overlaps them the most:
+/// how they were trained last.
 @riverpod
 Future<MuscleOverloadPlan?> muscleOverloadPlan(
   Ref ref, {
   required int routineId,
-  required DateTime routineStart,
   required DateTime before,
   required PlannedEntries entries,
 }) async {
   final repository = ref.read(workoutLogRepositoryProvider);
-  final since = DateTime(routineStart.year, routineStart.month, routineStart.day);
   final counted = entries.items.where((e) => countsForMuscleOverload(e.config)).toList();
   if (counted.isEmpty) {
     return null;
   }
 
-  final trainedSinceStart = await repository.hasLogsForSlotEntries(
-    routineId,
-    [for (final e in entries.items) e.config.slotEntryId],
-    since: since,
-    before: before,
-  );
-  if (trainedSinceStart) {
-    return null;
-  }
-
-  final sessions = await repository.getSessionsBefore(
-    before: before,
-    excludeRoutineId: routineId,
-    excludeSince: since,
-  );
+  final sessions = await repository.getSessionsBefore(before: before);
   if (sessions.isEmpty) {
     return null;
   }
@@ -123,7 +107,7 @@ Future<MuscleOverloadPlan?> muscleOverloadPlan(
     return exercise == null ? const [] : overloadMuscles(exercise);
   }
 
-  // The sessions before the switch as muscle group volumes
+  // The earlier sessions as muscle group volumes
   final volumes = [
     for (final logs in sessions)
       muscleVolumes([
@@ -148,6 +132,7 @@ Future<MuscleOverloadPlan?> muscleOverloadPlan(
         minReps: entry.config.repetitions,
         maxReps: entry.config.maxRepetitions,
         plannedSets: entry.plannedSets,
+        routineId: routineId,
       ).future,
     );
     // The last time in this routine (e.g. its previous run): an exercise

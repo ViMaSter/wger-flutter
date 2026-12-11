@@ -129,7 +129,11 @@ void main() {
       });
       // No earlier session unless a test says otherwise
       when(
-        mockWorkoutLogRepo.getLastSessionLogsByExercise(any, before: anyNamed('before')),
+        mockWorkoutLogRepo.getLastSessionLogsByExercise(
+          any,
+          before: anyNamed('before'),
+          routineId: anyNamed('routineId'),
+        ),
       ).thenAnswer((_) async => []);
       container = ProviderContainer.test(
         overrides: [workoutLogRepositoryProvider.overrideWithValue(mockWorkoutLogRepo)],
@@ -754,7 +758,11 @@ void main() {
 
       void lastSessionWas(List<(num, num)> sets) {
         when(
-          mockWorkoutLogRepo.getLastSessionLogsByExercise(any, before: anyNamed('before')),
+          mockWorkoutLogRepo.getLastSessionLogsByExercise(
+            any,
+            before: anyNamed('before'),
+            routineId: anyNamed('routineId'),
+          ),
         ).thenAnswer(
           (_) async => [
             for (final (reps, weight) in sets)

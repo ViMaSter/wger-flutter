@@ -50,6 +50,7 @@ final class OverloadSuggestionsProvider
       num? minReps,
       num? maxReps,
       int? plannedSets,
+      int? routineId,
     })
     super.argument,
   }) : super(
@@ -86,6 +87,7 @@ final class OverloadSuggestionsProvider
               num? minReps,
               num? maxReps,
               int? plannedSets,
+              int? routineId,
             });
     return overloadSuggestions(
       ref,
@@ -94,6 +96,7 @@ final class OverloadSuggestionsProvider
       minReps: argument.minReps,
       maxReps: argument.maxReps,
       plannedSets: argument.plannedSets,
+      routineId: argument.routineId,
     );
   }
 
@@ -108,7 +111,7 @@ final class OverloadSuggestionsProvider
   }
 }
 
-String _$overloadSuggestionsHash() => r'6220ad2cf287e9c954c5729aa2412079295f9c77';
+String _$overloadSuggestionsHash() => r'5198d251e2bb3e19b88b470d13053b09130fc3a9';
 
 /// The progressive overload options for [exerciseId], based on its last
 /// session before [before] (the start of the running workout, so its own sets
@@ -128,6 +131,7 @@ final class OverloadSuggestionsFamily extends $Family
             num? minReps,
             num? maxReps,
             int? plannedSets,
+            int? routineId,
           })
         > {
   OverloadSuggestionsFamily._()
@@ -153,6 +157,7 @@ final class OverloadSuggestionsFamily extends $Family
     num? minReps,
     num? maxReps,
     int? plannedSets,
+    int? routineId,
   }) => OverloadSuggestionsProvider._(
     argument: (
       exerciseId: exerciseId,
@@ -160,6 +165,7 @@ final class OverloadSuggestionsFamily extends $Family
       minReps: minReps,
       maxReps: maxReps,
       plannedSets: plannedSets,
+      routineId: routineId,
     ),
     from: this,
   );

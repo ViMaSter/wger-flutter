@@ -619,6 +619,16 @@ class MockMeasurementRepository extends _i1.Mock implements _i16.MeasurementRepo
           as _i4.Stream<List<_i19.MeasurementValueCount>>);
 
   @override
+  _i4.Future<List<({DateTime date, double kg})>> getBodyWeightsKg() =>
+      (super.noSuchMethod(
+            Invocation.method(#getBodyWeightsKg, []),
+            returnValue: _i4.Future<List<({DateTime date, double kg})>>.value(
+              <({DateTime date, double kg})>[],
+            ),
+          )
+          as _i4.Future<List<({DateTime date, double kg})>>);
+
+  @override
   _i4.Future<List<_i17.MeasurementCategory>> getCategoriesOnce() =>
       (super.noSuchMethod(
             Invocation.method(#getCategoriesOnce, []),

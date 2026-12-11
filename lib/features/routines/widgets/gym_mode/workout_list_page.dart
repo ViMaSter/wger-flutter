@@ -17,6 +17,7 @@
  */
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
@@ -25,8 +26,10 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wger/core/consts.dart';
 import 'package:wger/core/formatting/formatting.dart';
+import 'package:wger/core/i18n.dart';
 import 'package:wger/core/number_input.dart';
 import 'package:wger/features/exercises/models/exercise.dart';
+import 'package:wger/features/routines/bodyweight_load.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/overload_option.dart';
 import 'package:wger/features/routines/models/set_config_data.dart';
@@ -34,6 +37,7 @@ import 'package:wger/features/routines/models/weight_profile.dart';
 import 'package:wger/features/routines/progressive_overload.dart';
 import 'package:wger/features/routines/providers/gym_state.dart';
 import 'package:wger/features/routines/providers/gym_state_notifier.dart';
+import 'package:wger/features/routines/providers/progressive_overload_notifier.dart';
 import 'package:wger/features/routines/providers/weight_profiles_notifier.dart';
 import 'package:wger/features/routines/widgets/gym_mode/linkified_comment.dart';
 import 'package:wger/features/routines/widgets/gym_mode/navigation.dart';
@@ -331,7 +335,7 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
     final suggestions = gymState.progressiveOverload
         ? watchOverloadSuggestions(ref, _config).value
         : null;
-    // After a programme switch the sets for the muscle groups come first
+    // The sets for the muscle groups, as trained last, come first
     final musclePlan = gymState.progressiveOverload ? watchMuscleOverloadPlan(ref) : null;
     final muscleOption = musclePlan?.value?.options[slotEntryId];
     final options = [?muscleOption, ...?suggestions?.options];
@@ -339,13 +343,27 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
       for (final log in suggestions?.lastSession ?? const [])
         OverloadSet(weight: log.weight, repetitions: log.repetitions!),
     ];
-    final unit =
-        suggestions?.lastSession.lastOrNull?.weightUnitObj?.name ?? _config.weightUnit?.name;
+    // Assisted and bodyweight exercises compare the load moved: the volumes,
+    // the rebalancing and the highlights below work in load, the rows show
+    // and log weights as they are logged
+    final space = suggestions?.loadSpace ?? LoadSpace.plain;
+    final lastLoads = suggestions?.lastSessionLoads ?? lastSets;
+    OverloadSet toLoad(OverloadSet set) => space.setToLoad(set);
+    final profile = ref.watch(weightProfilesProvider).value?.profileFor(_config.exerciseId);
+    final units = _SetUnits.of(
+      _config,
+      suggestions?.lastSession.lastOrNull,
+      assisted: profile?.assists ?? false,
+    );
+    // A weight added to the body is in kg, see WEIGHT_UNIT_BODY_WEIGHT
+    final unit = units.addedWeight
+        ? 'kg'
+        : suggestions?.lastSession.lastOrNull?.weightUnitObj?.name ?? _config.weightUnit?.name;
 
-    // Pre-select the sets for the muscle groups after a programme switch,
-    // else the smallest step beyond last time, once. Not before it is known
-    // whether there was a switch.
-    final preselect = muscleOption ?? smallestOverloadOption(suggestions?.options ?? const []);
+    // Pre-select the smallest step beyond last time, once, or the sets for
+    // the muscle groups for an exercise without such steps (never done, so
+    // nothing to step from). Not before the muscle groups are known.
+    final preselect = smallestOverloadOption(suggestions?.options ?? const []) ?? muscleOption;
     if (preselect != null &&
         musclePlan?.isLoading != true &&
         !gymState.overloadDecided.contains(slotEntryId)) {
@@ -368,7 +386,6 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
         ? 0
         : (selected.sets.length - plannedCount - extraLogged.length).clamp(0, 99);
     final pendingExtras = optionExtras + _addedRows;
-    final profile = ref.watch(weightProfilesProvider).value?.profileFor(_config.exerciseId);
 
     Log? loggedAt(SlotPageEntry page) =>
         gymState.progressOf(page.key).done ? gymState.progressOf(page.key).loggedEntry : null;
@@ -412,13 +429,15 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
     final rebalance = adapts && (loggedByRow.isNotEmpty || weightChanged)
         ? rebalanceRemaining(
             baselineVolume: baselineVolume,
-            targets: targets,
-            logged: loggedByRow,
+            targets: [for (final set in targets) toLoad(set)],
+            logged: {for (final MapEntry(:key, :value) in loggedByRow.entries) key: toLoad(value)},
             minReps: _config.repetitions,
             maxReps: _config.maxRepetitions,
           )
         : null;
-    final rebalanced = rebalance is RebalanceFeasible ? rebalance.sets : null;
+    final rebalanced = rebalance is RebalanceFeasible
+        ? [for (final set in rebalance.sets) space.setToLogged(set)]
+        : null;
 
     // Short of last time even at the top of the range: offer extra sets with
     // one or two lighter weights
@@ -426,24 +445,30 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
     var lowerWeights = const <num>[];
     var fills = const <OverloadOption>[];
     if (deficit != null) {
+      // In load: lighter on an assisted machine is more assistance
       final current = [
-        ...loggedByRow.values.map((s) => s.weight),
-        ...targets.map((s) => s.weight),
+        ...loggedByRow.values.map((s) => toLoad(s).weight),
+        ...targets.map((s) => toLoad(s).weight),
       ].nonNulls.fold<num?>(null, (low, w) => low == null || w < low ? w : low);
       if (current != null) {
         lowerWeights =
             (suggestions?.knownWeights ?? const <num>[])
+                .map((w) => space.toLoad(w)!)
                 .where((w) => w > 0 && w < current - weightTolerance)
+                .toSet()
                 .toList()
               ..sort((a, b) => b.compareTo(a));
         lowerWeights = lowerWeights.take(2).toList();
       }
-      fills = fillWithLowerWeight(
-        deficit: deficit,
-        lowerWeights: lowerWeights,
-        minReps: _config.repetitions,
-        maxReps: _config.maxRepetitions,
-      );
+      fills = [
+        for (final fill in fillWithLowerWeight(
+          deficit: deficit,
+          lowerWeights: lowerWeights,
+          minReps: _config.repetitions,
+          maxReps: _config.maxRepetitions,
+        ))
+          fill.copyWith(sets: [for (final set in fill.sets) space.setToLogged(set)]),
+      ];
     }
 
     // The chosen fill joins what was done, the rest at the top of the range
@@ -499,11 +524,14 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
         if (loggedAt(page) case final log?) volumeSet(log.weight, log.repetitions),
       for (final log in extraLogged) volumeSet(log.weight, log.repetitions),
     ];
-    final actualVolume = overloadVolume(actualSets);
-    // Both with the unit once either has a weight, also "0 kg" before a set
-    final weighted = [...plannedSets, ...actualSets].any((set) => (set.weight ?? 0) != 0);
+    num loadVolume(List<OverloadSet> sets) => overloadVolume([for (final set in sets) toLoad(set)]);
+    final actualVolume = loadVolume(actualSets);
+    // Both with the unit once either has a weight, also "0 kg" before a set.
+    // A load that includes bodyweight always has one.
+    final weighted =
+        space.active || [...plannedSets, ...actualSets].any((set) => (set.weight ?? 0) != 0);
     String volumeText(List<OverloadSet> sets) => [
-      localizedNumberFormat(context).format(overloadVolume(sets)),
+      localizedNumberFormat(context).format(loadVolume(sets)),
       if (weighted) ?unit,
     ].join(' ');
 
@@ -653,7 +681,7 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
             ),
           ],
           const SizedBox(height: 8),
-          _HeaderRow(unit: unit),
+          _HeaderRow(unit: unit, units: units),
           for (final (index, page) in widget.logPages.indexed)
             KeyedSubtree(
               key: page.key == widget.resumeRowKey ? widget.resumeKey : null,
@@ -661,10 +689,13 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
                 key: ValueKey('set-row-${page.key}'),
                 rowKey: page.key,
                 previous: lastSets.elementAtOrNull(index),
+                previousLoad: lastLoads.elementAtOrNull(index)?.weight,
+                loadOf: space.active ? space.toLoad : null,
                 defaults: defaultsAt(index),
                 logged: loggedAt(page),
                 draft: gymState.rowDrafts[page.key],
                 profile: profile,
+                units: units,
                 onPlateMath: (weight) => _plateMath(weight, unit),
                 onDraft: (weight, reps) =>
                     notifier.setRowDraft(page.key, weight: weight, repetitions: reps),
@@ -688,9 +719,12 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
               key: ValueKey('set-row-extra:$slotEntryId:$index'),
               rowKey: 'extra:$slotEntryId:$index',
               previous: lastSets.elementAtOrNull(plannedCount + index),
+              previousLoad: lastLoads.elementAtOrNull(plannedCount + index)?.weight,
+              loadOf: space.active ? space.toLoad : null,
               defaults: (weight: log.weight, repetitions: log.repetitions),
               logged: log,
               profile: profile,
+              units: units,
               onPlateMath: (weight) => _plateMath(weight, unit),
               onLog: (_, _) async {},
               onUnlog: () => notifier.removeExtraSet(slotEntryId, index),
@@ -710,10 +744,15 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
               key: ValueKey('set-row-pending:$slotEntryId:${extraLogged.length + i}'),
               rowKey: 'pending:$slotEntryId:${extraLogged.length + i}',
               previous: lastSets.elementAtOrNull(plannedCount + extraLogged.length + i),
+              previousLoad: lastLoads
+                  .elementAtOrNull(plannedCount + extraLogged.length + i)
+                  ?.weight,
+              loadOf: space.active ? space.toLoad : null,
               defaults: defaultsAt(plannedCount + extraLogged.length + i),
               logged: null,
               draft: gymState.rowDrafts['pending:$slotEntryId:${extraLogged.length + i}'],
               profile: profile,
+              units: units,
               onPlateMath: (weight) => _plateMath(weight, unit),
               onDraft: (weight, reps) => notifier.setRowDraft(
                 'pending:$slotEntryId:${extraLogged.length + i}',
@@ -745,9 +784,11 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
             ),
           _TotalsRow(
             slotEntryId: slotEntryId,
-            previous: overloadVolume(lastSets),
+            // Without a weight the totals are durations
+            suffix: weighted ? null : units.repSymbol,
+            previous: overloadVolume(lastLoads),
             checked: actualVolume,
-            all: overloadVolume(allSets),
+            all: loadVolume(allSets),
           ),
           TextButton.icon(
             key: ValueKey('add-set-$slotEntryId'),
@@ -831,8 +872,9 @@ class _ExerciseSetsBlockState extends ConsumerState<ExerciseSetsBlock> {
 
 class _HeaderRow extends StatelessWidget {
   final String? unit;
+  final _SetUnits units;
 
-  const _HeaderRow({this.unit});
+  const _HeaderRow({this.unit, this.units = const _SetUnits()});
 
   @override
   Widget build(BuildContext context) {
@@ -847,14 +889,27 @@ class _HeaderRow extends StatelessWidget {
         Expanded(
           flex: 2,
           child: Text(
-            [i18n.weight.toUpperCase(), if (unit != null) '($unit)'].join(' '),
+            [
+              if (units.addedWeight && !units.assisted) '+',
+              if (units.assisted) i18n.gymModeAssist.toUpperCase() else i18n.weight.toUpperCase(),
+              if (unit != null) '($unit)',
+            ].join(' '),
+            key: const ValueKey('header-weight'),
             style: style,
             textAlign: TextAlign.center,
           ),
         ),
         Expanded(
           flex: 2,
-          child: Text(i18n.reps.toUpperCase(), style: style, textAlign: TextAlign.center),
+          child: Text(
+            (units.repName == null
+                    ? i18n.reps
+                    : getServerStringTranslation(units.repName!, context))
+                .toUpperCase(),
+            key: const ValueKey('header-reps'),
+            style: style,
+            textAlign: TextAlign.center,
+          ),
         ),
         const SizedBox(width: 48, child: Icon(Icons.check, size: 18)),
       ],
@@ -871,11 +926,15 @@ class _TotalsRow extends StatelessWidget {
   final num checked;
   final num all;
 
+  /// After each total, e.g. "s" when they are durations
+  final String? suffix;
+
   const _TotalsRow({
     required this.slotEntryId,
     required this.previous,
     required this.checked,
     required this.all,
+    this.suffix,
   });
 
   @override
@@ -884,6 +943,7 @@ class _TotalsRow extends StatelessWidget {
     final theme = Theme.of(context);
     final format = localizedNumberFormat(context);
     final style = theme.textTheme.labelLarge;
+    String withSuffix(String text) => suffix == null ? text : '$text $suffix';
 
     Widget total(String name, num value) {
       final diff = value - previous;
@@ -895,7 +955,7 @@ class _TotalsRow extends StatelessWidget {
       return Column(
         children: [
           Text(
-            format.format(value),
+            withSuffix(format.format(value)),
             key: ValueKey('total-$name-$slotEntryId'),
             style: style,
             textAlign: TextAlign.center,
@@ -927,7 +987,7 @@ class _TotalsRow extends StatelessWidget {
           Expanded(
             flex: 3,
             child: Text(
-              '${i18n.gymModeTotal} ${format.format(previous)}',
+              '${i18n.gymModeTotal} ${withSuffix(format.format(previous))}',
               key: ValueKey('total-previous-$slotEntryId'),
               style: style?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
@@ -950,6 +1010,14 @@ class SetRow extends StatefulWidget {
 
   /// The same set of last time, null for a set that wasn't done then
   final OverloadSet? previous;
+
+  /// The load of [previous], for assisted and bodyweight exercises; null when
+  /// it is its weight
+  final num? previousLoad;
+
+  /// The load of an entered weight, for assisted and bodyweight exercises;
+  /// null when it is the weight. A set beats last time by its load.
+  final num? Function(num? weight)? loadOf;
 
   /// What the fields start with while the set isn't logged
   final _RowValues defaults;
@@ -980,9 +1048,14 @@ class SetRow extends StatefulWidget {
   /// Asks to remove the row, on long press
   final VoidCallback? onRemove;
 
+  /// The units of the exercise, for the previous set
+  final _SetUnits units;
+
   const SetRow({
     required this.rowKey,
     required this.previous,
+    this.previousLoad,
+    this.loadOf,
     required this.defaults,
     required this.logged,
     required this.onLog,
@@ -993,6 +1066,7 @@ class SetRow extends StatefulWidget {
     this.profile,
     this.onPlateMath,
     this.onRemove,
+    this.units = const _SetUnits(),
     super.key,
   });
 
@@ -1074,15 +1148,22 @@ class _SetRowState extends State<SetRow> {
     }
   }
 
-  Future<void> _toggle() => _run(() async {
-    if (widget.logged == null) {
-      await widget.onLog(_parse(_reps), _parse(_weight));
-    } else if (_changedAfterLog && widget.onEdit != null) {
-      await widget.onEdit!(_parse(_reps), _parse(_weight));
-    } else {
-      await widget.onUnlog();
-    }
-  });
+  Future<void> _toggle() {
+    // Closes the keyboard. Otherwise the field keeps it, or, when it is
+    // disabled or its row replaced, Flutter hands the focus to the field
+    // focused before, which scrolls into view. Leaving the row saves edits
+    // through onFocusChange, a no-op while this runs.
+    FocusManager.instance.primaryFocus?.unfocus();
+    return _run(() async {
+      if (widget.logged == null) {
+        await widget.onLog(_parse(_reps), _parse(_weight));
+      } else if (_changedAfterLog && widget.onEdit != null) {
+        await widget.onEdit!(_parse(_reps), _parse(_weight));
+      } else {
+        await widget.onUnlog();
+      }
+    });
+  }
 
   /// Saves the edited values of a logged set, nothing if they are unchanged
   Future<void> _saveEdit() async {
@@ -1104,7 +1185,10 @@ class _SetRowState extends State<SetRow> {
     final editable = !done || widget.onEdit != null;
     final unsaved = done && _changedAfterLog;
 
-    final heavier = weight != null && (previous == null || weight > (previous.weight ?? 0));
+    final load = widget.loadOf ?? (num? w) => w;
+    final heavier =
+        weight != null &&
+        (previous == null || load(weight)! > (widget.previousLoad ?? previous.weight ?? 0));
     final moreReps = reps != null && (previous == null || reps > previous.repetitions);
     final highlight = progressionHighlight(context);
     // For a weight the equipment weights can't be set to, the plate math icon
@@ -1117,10 +1201,11 @@ class _SetRowState extends State<SetRow> {
       if (previous == null) {
         return '–';
       }
-      final repsText = format.format(previous.repetitions);
+      final units = widget.units;
+      final repsText = [format.format(previous.repetitions), ?units.repSymbol].join(' ');
       return previous.weight == null || previous.weight == 0
           ? repsText
-          : '${format.format(previous.weight)} × $repsText';
+          : '${units.addedWeight ? '+' : ''}${format.format(previous.weight)} × $repsText';
     }
 
     Widget cell(TextEditingController controller, String suffix, {required bool green}) {
@@ -1274,6 +1359,14 @@ class _RestBarState extends ConsumerState<RestBar> {
     final minimum = slotPage == null ? null : gymState.restDurationFor(slotPage)?.inSeconds;
     final maximum = slotPage?.setConfigData?.maxRestTime?.toInt();
     const compact = VisualDensity.compact;
+    // Which of min and max this rest was set to, by a checked set or by hand
+    final cue = ref.watch(restPresetCueProvider);
+    final chosen = cue != null && cue.timerKey == slotPage?.key ? cue.preset : null;
+    final colors = Theme.of(context).colorScheme;
+    final chosenStyle = IconButton.styleFrom(
+      backgroundColor: colors.secondaryContainer,
+      foregroundColor: colors.onSecondaryContainer,
+    );
 
     return Material(
       key: const ValueKey('rest-bar'),
@@ -1304,23 +1397,37 @@ class _RestBarState extends ConsumerState<RestBar> {
                 onPressed: () => notifier.extendRest(const Duration(seconds: 15)),
                 icon: const Icon(Icons.add),
               ),
-              IconButton(
-                key: const ValueKey('rest-bar-min'),
-                visualDensity: compact,
-                tooltip: minimum == null ? 'Reset to min' : 'Reset to ${minimum}s (min)',
-                onPressed: minimum == null
-                    ? null
-                    : () => notifier.resetRest(Duration(seconds: minimum)),
-                icon: const Icon(Icons.timer),
+              RestPresetBurst(
+                key: const ValueKey('rest-bar-min-burst'),
+                burstAt: chosen == RestPreset.min ? cue!.burstAt : null,
+                child: IconButton(
+                  key: const ValueKey('rest-bar-min'),
+                  visualDensity: compact,
+                  isSelected: chosen == RestPreset.min,
+                  style: chosen == RestPreset.min ? chosenStyle : null,
+                  tooltip: minimum == null ? 'Reset to min' : 'Reset to ${minimum}s (min)',
+                  onPressed: minimum == null
+                      ? null
+                      : () =>
+                            notifier.resetRest(Duration(seconds: minimum), preset: RestPreset.min),
+                  icon: const Icon(Icons.timer),
+                ),
               ),
-              IconButton(
-                key: const ValueKey('rest-bar-max'),
-                visualDensity: compact,
-                tooltip: maximum == null ? 'Reset to max' : 'Reset to ${maximum}s (max)',
-                onPressed: maximum == null
-                    ? null
-                    : () => notifier.resetRest(Duration(seconds: maximum)),
-                icon: const Icon(Icons.timer_outlined),
+              RestPresetBurst(
+                key: const ValueKey('rest-bar-max-burst'),
+                burstAt: chosen == RestPreset.max ? cue!.burstAt : null,
+                child: IconButton(
+                  key: const ValueKey('rest-bar-max'),
+                  visualDensity: compact,
+                  isSelected: chosen == RestPreset.max,
+                  style: chosen == RestPreset.max ? chosenStyle : null,
+                  tooltip: maximum == null ? 'Reset to max' : 'Reset to ${maximum}s (max)',
+                  onPressed: maximum == null
+                      ? null
+                      : () =>
+                            notifier.resetRest(Duration(seconds: maximum), preset: RestPreset.max),
+                  icon: const Icon(Icons.timer_outlined),
+                ),
               ),
             ],
             TextButton(
@@ -1331,6 +1438,152 @@ class _RestBarState extends ConsumerState<RestBar> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Particles bursting from [child] once when [burstAt] is new, to show which
+/// rest a set just checked off started
+class RestPresetBurst extends StatefulWidget {
+  /// When a checked set picked this button, null to play nothing
+  final DateTime? burstAt;
+  final Widget child;
+
+  const RestPresetBurst({required this.burstAt, required this.child, super.key});
+
+  /// A burst older than this is from before, e.g. the bar is built again
+  static const fresh = Duration(seconds: 2);
+
+  @override
+  State<RestPresetBurst> createState() => _RestPresetBurstState();
+}
+
+class _RestPresetBurstState extends State<RestPresetBurst> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _playIfNew(null));
+  }
+
+  @override
+  void didUpdateWidget(RestPresetBurst oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _playIfNew(oldWidget.burstAt);
+  }
+
+  void _playIfNew(DateTime? old) {
+    final at = widget.burstAt;
+    if (!mounted || at == null || at == old) {
+      return;
+    }
+    if (clock.now().difference(at) > RestPresetBurst.fresh) {
+      return;
+    }
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return;
+    }
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => _controller.isAnimating
+                  ? CustomPaint(
+                      key: const ValueKey('rest-preset-burst'),
+                      painter: _BurstPainter(_controller.value, color),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BurstPainter extends CustomPainter {
+  static const _count = 14;
+  final double progress;
+  final Color color;
+
+  _BurstPainter(this.progress, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final eased = Curves.easeOutCubic.transform(progress);
+    final reach = size.shortestSide * 0.4 + 28 * eased;
+    final paint = Paint()..color = color.withValues(alpha: 1 - progress);
+    for (var i = 0; i < _count; i++) {
+      // Every other particle a bit further and smaller, so the ring looks loose
+      final angle = 2 * math.pi * i / _count + (i.isEven ? 0 : 0.2);
+      final distance = reach * (i.isEven ? 1 : 0.75);
+      final radius = (i.isEven ? 3.0 : 2.0) * (1 - 0.5 * progress);
+      canvas.drawCircle(
+        center + Offset(math.cos(angle), math.sin(angle)) * distance,
+        radius,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BurstPainter old) => old.progress != progress || old.color != color;
+}
+
+/// The units of an exercise's sets: the slot entry's, else those of the last
+/// logged set. A plank is in seconds with its weight added to the body.
+class _SetUnits {
+  /// The name of a time unit as the server sends it ("Seconds"), null for repetitions
+  final String? repName;
+
+  /// The symbol after a duration, "s" or "min", null for repetitions
+  final String? repSymbol;
+
+  /// Whether the weight is added to the body ([WEIGHT_UNIT_BODY_WEIGHT])
+  final bool addedWeight;
+
+  /// Whether the weight helps, on an assisted machine ([WeightProfile.assists])
+  final bool assisted;
+
+  const _SetUnits({
+    this.repName,
+    this.repSymbol,
+    this.addedWeight = false,
+    this.assisted = false,
+  });
+
+  factory _SetUnits.of(SetConfigData config, Log? last, {bool assisted = false}) {
+    final repUnitId = config.repetitionsUnitId ?? last?.repetitionsUnitId;
+    final weightUnitId = config.weightUnitId ?? last?.weightUnitId;
+    final time = isTimeUnit(repUnitId);
+    final minutes = repUnitId == REP_UNIT_MINUTES_ID;
+    return _SetUnits(
+      repName: time ? (config.repetitionsUnit?.name ?? (minutes ? 'Minutes' : 'Seconds')) : null,
+      repSymbol: time ? (minutes ? 'min' : 's') : null,
+      addedWeight: weightUnitId == WEIGHT_UNIT_BODY_WEIGHT,
+      assisted: assisted,
     );
   }
 }

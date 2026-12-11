@@ -22,7 +22,7 @@ import 'package:wger/features/routines/providers/gym_state.dart';
 import 'package:wger/l10n/generated/app_localizations.dart';
 
 /// How long before the end of a rest its warning sounds
-const REST_WARNING_BEFORE = Duration(seconds: 30);
+const REST_WARNING_BEFORE = Duration(seconds: 15);
 
 /// The audio cue shortly before the rest is over. Scheduled with the platform,
 /// so it also sounds in the background, on a locked phone and over music.

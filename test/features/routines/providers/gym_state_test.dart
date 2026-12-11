@@ -1502,6 +1502,86 @@ void main() {
       },
     );
 
+    group('min or max rest by the repetitions', () {
+      const minRest = Duration(seconds: 120);
+      const maxRest = Duration(seconds: 180);
+      final start = DateTime.utc(2026, 12, 5, 12);
+
+      // The shared fixture has neither a repetition range nor a max rest
+      setUp(() {
+        for (final page in notifier.state.pages.expand((p) => p.slotPages)) {
+          page.setConfigData
+            ?..repetitions = 3
+            ..maxRepetitions = 5
+            ..maxRestTime = maxRest.inSeconds;
+        }
+      });
+
+      Future<void> logAt(int pageIndex, num reps) => withClock(
+        Clock.fixed(start),
+        () => notifier.logSetAt(keyOf(pageIndex), repetitions: reps, weight: 42.5),
+      );
+
+      test('Short of the most repetitions, the max rest starts', () async {
+        await logAt(2, 4);
+
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(start.add(maxRest)), isTrue);
+        expect(container.read(restPresetCueProvider)?.preset, RestPreset.max);
+      });
+
+      test('With the most repetitions, the min rest starts', () async {
+        await logAt(2, 5);
+
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(start.add(minRest)), isTrue);
+        expect(container.read(restPresetCueProvider)?.preset, RestPreset.min);
+      });
+
+      test('Beyond the most repetitions, the min rest starts', () async {
+        await logAt(2, 7);
+
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(start.add(minRest)), isTrue);
+      });
+
+      test('Without a max rest, the min rest starts', () async {
+        for (final page in notifier.state.pages.expand((p) => p.slotPages)) {
+          page.setConfigData?.maxRestTime = null;
+        }
+
+        await logAt(2, 1);
+
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(start.add(minRest)), isTrue);
+        expect(container.read(restPresetCueProvider)?.preset, RestPreset.min);
+      });
+
+      test('A running rest keeps its time left and its length, no new burst', () async {
+        await logAt(2, 5);
+        final firstEnd = notifier.state.restEndsAt!;
+
+        await withClock(
+          Clock.fixed(start.add(const Duration(seconds: 30))),
+          () => notifier.logSetAt(keyOf(4), repetitions: 1, weight: 42.5),
+        );
+
+        expect(notifier.state.restEndsAt!.isAtSameMomentAs(firstEnd), isTrue);
+        final cue = container.read(restPresetCueProvider)!;
+        expect(cue.preset, RestPreset.min, reason: 'Still the min rest, not the max');
+        expect(cue.timerKey, keyOf(5), reason: 'Moved to the rest of the set checked');
+        expect(cue.burstAt, isNull);
+      });
+
+      test('Resetting the rest by hand marks that length, without a burst', () async {
+        await logAt(2, 5);
+
+        withClock(
+          Clock.fixed(start),
+          () => notifier.resetRest(maxRest, preset: RestPreset.max),
+        );
+
+        final cue = container.read(restPresetCueProvider)!;
+        expect((cue.preset, cue.timerKey, cue.burstAt), (RestPreset.max, keyOf(3), null));
+      });
+    });
+
     test('Checking a set after the rest ran out starts a new one', () async {
       final start = DateTime.utc(2026, 11, 29, 12);
       await withClock(

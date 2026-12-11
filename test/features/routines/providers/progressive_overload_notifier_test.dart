@@ -23,6 +23,8 @@ import 'package:mockito/mockito.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:wger/core/consts.dart';
+import 'package:wger/features/measurements/providers/body_weight_provider.dart';
+import 'package:wger/features/routines/bodyweight_load.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/overload_option.dart';
 import 'package:wger/features/routines/models/weight_profile.dart';
@@ -37,6 +39,7 @@ void main() {
   final before = DateTime.utc(2026, 4, 15, 10);
   late MockWorkoutLogRepository repo;
   late ProviderContainer container;
+  var bodyWeights = <BodyWeightReading>[];
 
   setUp(() {
     SharedPreferencesAsyncPlatform.instance = InMemorySharedPreferencesAsync.empty();
@@ -44,8 +47,12 @@ void main() {
     when(
       repo.getDistinctWeightsByExercise(any, weightUnitId: anyNamed('weightUnitId')),
     ).thenAnswer((_) async => []);
+    bodyWeights = [];
     container = ProviderContainer.test(
-      overrides: [workoutLogRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        workoutLogRepositoryProvider.overrideWithValue(repo),
+        bodyWeightsKgProvider.overrideWith((ref) async => bodyWeights),
+      ],
     );
   });
 
@@ -116,8 +123,8 @@ void main() {
 
     final suggestions = await read(minReps: 4, maxReps: 6, plannedSets: 4);
 
-    // 1.88 is the logged 1.875 of the profile
-    expect(suggestions.knownWeights, [1.875, 17.5, 22.5, 27.5]);
+    // The profile's 1.875 as a log stores it, the same as the logged 1.88
+    expect(suggestions.knownWeights, [1.88, 17.5, 22.5, 27.5]);
     expect(suggestions.baselineVolume, 510);
     expect(suggestions.hasAvailableWeights, isTrue);
     final heavier = suggestions.options.where((o) => o.type == OverloadType.heavier).toList();
@@ -156,6 +163,48 @@ void main() {
     expect(suggestions.hasAvailableWeights, isFalse);
   });
 
+  group('the last session prefers the current routine', () {
+    Future<OverloadSuggestions> readIn(int routineId) => container.read(
+      overloadSuggestionsProvider(exerciseId: 1, before: before, routineId: routineId).future,
+    );
+
+    test('takes the last session in this routine over a newer one in another', () async {
+      // Routine 2's own bench session (27 Nov) and a newer one in routine 4 (30 Nov)
+      when(
+        repo.getLastSessionLogsByExercise(1, before: before, routineId: 2),
+      ).thenAnswer((_) async => [log(5, 42.5), log(4, 42.5)]);
+      when(
+        repo.getLastSessionLogsByExercise(1, before: before),
+      ).thenAnswer((_) async => [log(5, 45), log(13, 30)]);
+
+      final suggestions = await readIn(2);
+
+      expect(suggestions.lastSession.map((l) => (l.repetitions, l.weight)), [(5, 42.5), (4, 42.5)]);
+    });
+
+    test('falls back to any routine when this one has none yet', () async {
+      when(
+        repo.getLastSessionLogsByExercise(1, before: before, routineId: 2),
+      ).thenAnswer((_) async => []);
+      when(
+        repo.getLastSessionLogsByExercise(1, before: before),
+      ).thenAnswer((_) async => [log(5, 45), log(13, 30)]);
+
+      final suggestions = await readIn(2);
+
+      expect(suggestions.lastSession.map((l) => (l.repetitions, l.weight)), [(5, 45), (13, 30)]);
+    });
+  });
+
+  group('knownWeightsOf', () {
+    test('profile weights as a log stores them, logged ones they already cover dropped', () {
+      expect(
+        knownWeightsOf([5.625, 1.875, 1.88], [1.87, 1.88, 3, 5.63]),
+        [1.88, 3, 5.63],
+      );
+    });
+  });
+
   group('comparableSets', () {
     test('drops sets in other units than repetitions and the last weight unit', () {
       final logs = [
@@ -173,8 +222,123 @@ void main() {
       ]);
     });
 
+    test('a plank: seconds count like repetitions, its added weight like kg', () {
+      final logs = [
+        log(10, 20), // repetitions: another unit than the last set
+        log(60, 0, repUnitId: REP_UNIT_SECONDS_ID, weightUnitId: WEIGHT_UNIT_BODY_WEIGHT),
+        log(1, 0, repUnitId: REP_UNIT_MINUTES_ID, weightUnitId: WEIGHT_UNIT_BODY_WEIGHT),
+        log(45, 5, repUnitId: REP_UNIT_SECONDS_ID, weightUnitId: WEIGHT_UNIT_KG),
+        log(40, 5, repUnitId: REP_UNIT_SECONDS_ID, weightUnitId: WEIGHT_UNIT_LB),
+        log(50, 2.5, repUnitId: REP_UNIT_SECONDS_ID, weightUnitId: WEIGHT_UNIT_BODY_WEIGHT),
+      ];
+
+      expect(comparableSets(logs).map((l) => (l.repetitions, l.weight)), [
+        (60, 0),
+        (45, 5),
+        (50, 2.5),
+      ]);
+    });
+
+    test('a last set in another unit than time keeps the repetitions, as before', () {
+      final logs = [log(10, 20), log(8, 20, repUnitId: REP_UNIT_TILL_FAILURE_ID)];
+
+      expect(comparableSets(logs).map((l) => l.repetitions), [10]);
+    });
+
     test('drops sets without repetitions', () {
       expect(comparableSets([Log(exerciseId: 1, weight: 20), log(0, 20)]), isEmpty);
+    });
+  });
+
+  group('assisted and bodyweight exercises compare the load', () {
+    final lastWeek = DateTime.utc(2026, 4, 8, 10);
+    Log on(DateTime date, Log log) => log..date = date;
+
+    Future<void> assignAssist() async {
+      final notifier = container.read(weightProfilesProvider.notifier);
+      await notifier.upsertProfile(
+        const WeightProfile(
+          id: 'assist',
+          name: 'Assisted pull-up',
+          kind: WeightProfileKind.linear,
+          base: 7,
+          step: 7,
+          max: 84,
+          assists: true,
+        ),
+      );
+      await notifier.assign(1, 'assist');
+    }
+
+    test('heavier on an assisted machine is less assistance', () async {
+      bodyWeights = [(date: DateTime.utc(2026, 4, 1), kg: 90)];
+      when(repo.getLastSessionLogsByExercise(1, before: before)).thenAnswer(
+        (_) async => [for (var i = 0; i < 3; i++) on(lastWeek, log(5, 21))],
+      );
+      await assignAssist();
+
+      final suggestions = await read(minReps: 3, maxReps: 8);
+
+      expect(suggestions.loadSpace.kind, LoadKind.assisted);
+      expect(suggestions.baselineVolume, 3 * 5 * (90 - 21));
+      final heavier = suggestions.options.firstWhere((o) => o.type == OverloadType.heavier);
+      expect(heavier.sets.first.weight, 14, reason: 'the next step down the stack');
+      expect(
+        suggestions.options.expand((o) => o.sets).every((set) => set.weight! <= 21),
+        isTrue,
+        reason: 'more assistance never beats last time',
+      );
+    });
+
+    test('the same assisted set after gaining bodyweight is more', () async {
+      bodyWeights = [
+        (date: DateTime.utc(2026, 4, 1), kg: 85),
+        (date: DateTime.utc(2026, 4, 12), kg: 90),
+      ];
+      when(repo.getLastSessionLogsByExercise(1, before: before)).thenAnswer(
+        (_) async => [for (var i = 0; i < 3; i++) on(lastWeek, log(5, 21))],
+      );
+      await assignAssist();
+
+      final suggestions = await read(minReps: 3, maxReps: 8);
+
+      // Last week at 85 kg: 64 kg moved per rep; today the same 21 kg moves 69
+      expect(suggestions.lastSessionLoads!.first.weight, 64);
+      expect(suggestions.baselineVolume, 3 * 5 * 64);
+      expect(suggestions.loadSpace.toLoad(21), 69);
+    });
+
+    test('a hold on bodyweight counts the bodyweight of its day', () async {
+      bodyWeights = [
+        (date: DateTime.utc(2026, 4, 1), kg: 88),
+        (date: DateTime.utc(2026, 4, 12), kg: 90),
+      ];
+      when(repo.getLastSessionLogsByExercise(1, before: before)).thenAnswer(
+        (_) async => [
+          on(
+            lastWeek,
+            log(60, 0, weightUnitId: WEIGHT_UNIT_BODY_WEIGHT, repUnitId: REP_UNIT_SECONDS_ID),
+          ),
+        ],
+      );
+
+      final suggestions = await read();
+
+      expect(suggestions.loadSpace.kind, LoadKind.bodyweight);
+      expect(suggestions.baselineVolume, 60 * 88);
+    });
+
+    test('without a known bodyweight the logged weights are compared', () async {
+      when(repo.getLastSessionLogsByExercise(1, before: before)).thenAnswer(
+        (_) async => [for (var i = 0; i < 3; i++) on(lastWeek, log(5, 21))],
+      );
+      await assignAssist();
+
+      final suggestions = await read(minReps: 3, maxReps: 8);
+
+      expect(suggestions.loadSpace.active, isFalse);
+      expect(suggestions.lastSessionLoads, isNull);
+      expect(suggestions.baselineVolume, 3 * 5 * 21);
     });
   });
 }

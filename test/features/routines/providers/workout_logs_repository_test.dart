@@ -67,6 +67,15 @@ void main() {
         .insert(RoutineWeightUnitTableCompanion.insert(id: 1, name: 'kg'));
   }
 
+  test(
+    'addLocalDrift stores the weight with two decimals: 5.625 (a 0.625 add-on) as 5.63',
+    () async {
+      await repo.addLocalDrift(makeLog(sessionId: 'session-1', weight: 5.625));
+
+      expect((await readLogs()).single.weight, 5.63);
+    },
+  );
+
   group('addLocalDrift, log already has a sessionId', () {
     test('inserts the log without touching the session table', () async {
       final log = makeLog(sessionId: 'existing-session');
@@ -407,6 +416,17 @@ void main() {
       final rows = await readLogs();
       expect(rows, hasLength(1));
       expect(rows.single.weight, 75);
+    });
+
+    test('stores the weight with two decimals, as the server does', () async {
+      final log = makeLog(sessionId: 'session-1', weight: 50);
+      await repo.addLocalDrift(log);
+
+      log.weight = 36.875;
+      await repo.updateLocalDrift(log);
+
+      expect((await readLogs()).single.weight, 36.88);
+      expect(log.weight, 36.88, reason: 'The log in hand matches the stored row');
     });
 
     test('clears values that were nulled', () async {

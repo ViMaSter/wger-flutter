@@ -46,7 +46,11 @@ void main() {
       logRepo.getDistinctWeightsByExercise(any, weightUnitId: anyNamed('weightUnitId')),
     ).thenAnswer((_) async => []);
     when(
-      logRepo.getLastSessionLogsByExercise(any, before: anyNamed('before')),
+      logRepo.getLastSessionLogsByExercise(
+        any,
+        before: anyNamed('before'),
+        routineId: anyNamed('routineId'),
+      ),
     ).thenAnswer((_) async => []);
     container = ProviderContainer.test(
       overrides: [workoutLogRepositoryProvider.overrideWithValue(logRepo)],

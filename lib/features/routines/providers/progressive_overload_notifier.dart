@@ -18,6 +18,8 @@
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wger/core/consts.dart';
+import 'package:wger/features/measurements/providers/body_weight_provider.dart';
+import 'package:wger/features/routines/bodyweight_load.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/overload_option.dart';
 import 'package:wger/features/routines/models/weight_profile.dart';
@@ -42,14 +44,29 @@ Future<OverloadSuggestions> overloadSuggestions(
   num? minReps,
   num? maxReps,
   int? plannedSets,
+  int? routineId,
 }) async {
   final profile = await ref.watch(
     weightProfilesProvider.selectAsync((state) => state.profileFor(exerciseId)),
   );
   final repository = ref.read(workoutLogRepositoryProvider);
-  final lastSession = comparableSets(
-    await repository.getLastSessionLogsByExercise(exerciseId, before: before),
-  );
+  // The last time in this routine: the same exercise done in another
+  // routine in between (other slot, other repetitions) isn't what this set
+  // builds on. Any routine when this one has none yet.
+  var lastSession = routineId == null
+      ? const <Log>[]
+      : comparableSets(
+          await repository.getLastSessionLogsByExercise(
+            exerciseId,
+            before: before,
+            routineId: routineId,
+          ),
+        );
+  if (lastSession.isEmpty) {
+    lastSession = comparableSets(
+      await repository.getLastSessionLogsByExercise(exerciseId, before: before),
+    );
+  }
 
   final logged = lastSession.isEmpty
       ? const <num>[]
@@ -65,46 +82,100 @@ Future<OverloadSuggestions> overloadSuggestions(
   final sets = [
     for (final log in lastSession) OverloadSet(weight: log.weight, repetitions: log.repetitions!),
   ];
-  return OverloadSuggestions(
-    lastSession: lastSession,
-    options: calculateOverloadOptions(
-      lastSession: sets,
-      availableWeights: knownWeights,
+
+  // Assisted and bodyweight exercises are compared in load, the bodyweight of
+  // each set's day plus or minus its weight
+  final kind = loadKindOf(weightUnitId: lastSession.lastOrNull?.weightUnitId, profile: profile);
+  final readings = kind == LoadKind.plain || lastSession.isEmpty
+      ? const <BodyWeightReading>[]
+      : await ref.watch(bodyWeightsKgProvider.future);
+  final space = LoadSpace(kind, bodyweightOn(readings, before));
+  if (!space.active) {
+    return OverloadSuggestions(
+      lastSession: lastSession,
+      options: calculateOverloadOptions(
+        lastSession: sets,
+        availableWeights: knownWeights,
+        minReps: minReps,
+        maxReps: maxReps,
+        plannedSets: plannedSets,
+      ),
+      hasAvailableWeights: profile != null,
+      profile: profile,
+      knownWeights: knownWeights,
+      baselineVolume: overloadVolume(overloadBaseline(sets, plannedSets: plannedSets)),
+      loadSpace: space,
+    );
+  }
+
+  final loads = [
+    for (final (i, log) in lastSession.indexed)
+      space.setToLoad(sets[i], bodyweightThen: bodyweightOn(readings, log.date)),
+  ];
+  // No assistance at all is the heaviest an assisted machine goes
+  final availableLoads = {
+    for (final w in [if (kind == LoadKind.assisted) 0, ...knownWeights]) space.toLoad(w)!,
+  }.toList()..sort();
+  final options = [
+    for (final option in calculateOverloadOptions(
+      lastSession: loads,
+      availableWeights: availableLoads,
       minReps: minReps,
       maxReps: maxReps,
       plannedSets: plannedSets,
-    ),
+    ))
+      option.copyWith(sets: [for (final set in option.sets) space.setToLogged(set)]),
+  ].where((option) => option.sets.every((set) => (set.weight ?? 0) >= 0)).toList();
+  return OverloadSuggestions(
+    lastSession: lastSession,
+    options: options,
     hasAvailableWeights: profile != null,
     profile: profile,
     knownWeights: knownWeights,
-    baselineVolume: overloadVolume(overloadBaseline(sets, plannedSets: plannedSets)),
+    baselineVolume: overloadVolume(overloadBaseline(loads, plannedSets: plannedSets)),
+    loadSpace: space,
+    lastSessionLoads: loads,
   );
 }
 
-/// The [profileWeights] and the [loggedWeights], ascending. A logged weight
-/// within two decimals of a profile weight is that weight: 1.875 is logged
-/// as 1.87 or 1.88.
+/// The [profileWeights] and the [loggedWeights], ascending, each as a log
+/// stores it ([loggableWeight]): suggestions are logged as they are, and the
+/// plate math finds the exact weight again ([loadoutFor]). A logged weight
+/// within two decimals of a profile weight is that weight: 1.875 is logged as
+/// 1.88, or 1.87 by older versions.
 List<num> knownWeightsOf(List<num> profileWeights, List<num> loggedWeights) {
-  final known = [...profileWeights];
+  final known = <num>{for (final w in profileWeights) loggableWeight(w)};
   for (final logged in loggedWeights) {
-    if (!known.any((w) => (w - logged).abs() < 0.01 - 1e-9)) {
+    if (!profileWeights.any((w) => (w - logged).abs() < 0.01 - 1e-9) &&
+        !known.any((w) => (w - logged).abs() < weightTolerance)) {
       known.add(logged);
     }
   }
-  return known..sort();
+  return known.toList()..sort();
 }
 
-/// The sets of [logs] whose volume can be compared: counted in repetitions
-/// and, with a weight, in the weight unit of the last set
+/// The sets of [logs] whose volume can be compared: counted in repetitions,
+/// or in the time unit of the last set (a plank's seconds count like
+/// repetitions), and, with a weight, in the weight unit of the last set. A
+/// weight added to the body ([WEIGHT_UNIT_BODY_WEIGHT]) is in kg.
 List<Log> comparableSets(List<Log> logs) {
-  final unitId = logs.lastOrNull?.weightUnitId;
+  int? weightGroup(int? unitId) => unitId == WEIGHT_UNIT_BODY_WEIGHT ? WEIGHT_UNIT_KG : unitId;
+  final last = logs.lastOrNull;
+  final unitId = weightGroup(last?.weightUnitId);
+  final repUnitId = isTimeUnit(last?.repetitionsUnitId)
+      ? last!.repetitionsUnitId
+      : REP_UNIT_REPETITIONS_ID;
   return logs
       .where(
         (log) =>
             log.repetitions != null &&
             log.repetitions! > 0 &&
-            log.repetitionsUnitId == REP_UNIT_REPETITIONS_ID &&
-            (log.weight == null || log.weight == 0 || log.weightUnitId == unitId),
+            log.repetitionsUnitId == repUnitId &&
+            (log.weight == null || log.weight == 0 || weightGroup(log.weightUnitId) == unitId),
       )
       .toList();
 }
+
+/// Whether [repetitionsUnitId] counts time (seconds or minutes) instead of repetitions
+bool isTimeUnit(int? repetitionsUnitId) =>
+    repetitionsUnitId == REP_UNIT_SECONDS_ID || repetitionsUnitId == REP_UNIT_MINUTES_ID;

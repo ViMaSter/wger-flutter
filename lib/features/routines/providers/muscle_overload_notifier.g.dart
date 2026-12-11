@@ -9,23 +9,23 @@ part of 'muscle_overload_notifier.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 /// The overload per muscle group for the day of [entries] of routine [routineId] in
-/// the workout started at [before], null unless it is the first session of
-/// that day since [routineStart] (a programme switch, or the same routine
-/// started again) and something was trained before it.
+/// the workout started at [before], null unless something was trained before.
+/// Offered on every session, whatever the routine and its dates.
 ///
 /// [entries] are the day's planned exercises. Today's muscle groups are
-/// compared to the session before the switch that overlaps them the most.
+/// compared to the recent session, of any routine, that overlaps them the most:
+/// how they were trained last.
 
 @ProviderFor(muscleOverloadPlan)
 final muscleOverloadPlanProvider = MuscleOverloadPlanFamily._();
 
 /// The overload per muscle group for the day of [entries] of routine [routineId] in
-/// the workout started at [before], null unless it is the first session of
-/// that day since [routineStart] (a programme switch, or the same routine
-/// started again) and something was trained before it.
+/// the workout started at [before], null unless something was trained before.
+/// Offered on every session, whatever the routine and its dates.
 ///
 /// [entries] are the day's planned exercises. Today's muscle groups are
-/// compared to the session before the switch that overlaps them the most.
+/// compared to the recent session, of any routine, that overlaps them the most:
+/// how they were trained last.
 
 final class MuscleOverloadPlanProvider
     extends
@@ -36,21 +36,15 @@ final class MuscleOverloadPlanProvider
         >
     with $FutureModifier<MuscleOverloadPlan?>, $FutureProvider<MuscleOverloadPlan?> {
   /// The overload per muscle group for the day of [entries] of routine [routineId] in
-  /// the workout started at [before], null unless it is the first session of
-  /// that day since [routineStart] (a programme switch, or the same routine
-  /// started again) and something was trained before it.
+  /// the workout started at [before], null unless something was trained before.
+  /// Offered on every session, whatever the routine and its dates.
   ///
   /// [entries] are the day's planned exercises. Today's muscle groups are
-  /// compared to the session before the switch that overlaps them the most.
+  /// compared to the recent session, of any routine, that overlaps them the most:
+  /// how they were trained last.
   MuscleOverloadPlanProvider._({
     required MuscleOverloadPlanFamily super.from,
-    required ({
-      int routineId,
-      DateTime routineStart,
-      DateTime before,
-      PlannedEntries entries,
-    })
-    super.argument,
+    required ({int routineId, DateTime before, PlannedEntries entries}) super.argument,
   }) : super(
          retry: null,
          name: r'muscleOverloadPlanProvider',
@@ -77,18 +71,10 @@ final class MuscleOverloadPlanProvider
 
   @override
   FutureOr<MuscleOverloadPlan?> create(Ref ref) {
-    final argument =
-        this.argument
-            as ({
-              int routineId,
-              DateTime routineStart,
-              DateTime before,
-              PlannedEntries entries,
-            });
+    final argument = this.argument as ({int routineId, DateTime before, PlannedEntries entries});
     return muscleOverloadPlan(
       ref,
       routineId: argument.routineId,
-      routineStart: argument.routineStart,
       before: argument.before,
       entries: argument.entries,
     );
@@ -105,26 +91,21 @@ final class MuscleOverloadPlanProvider
   }
 }
 
-String _$muscleOverloadPlanHash() => r'f43c9e151ff4e406d337927be71161e9b9196f0b';
+String _$muscleOverloadPlanHash() => r'41d96f8c51c7a87950712aadfb11d297986a51ec';
 
 /// The overload per muscle group for the day of [entries] of routine [routineId] in
-/// the workout started at [before], null unless it is the first session of
-/// that day since [routineStart] (a programme switch, or the same routine
-/// started again) and something was trained before it.
+/// the workout started at [before], null unless something was trained before.
+/// Offered on every session, whatever the routine and its dates.
 ///
 /// [entries] are the day's planned exercises. Today's muscle groups are
-/// compared to the session before the switch that overlaps them the most.
+/// compared to the recent session, of any routine, that overlaps them the most:
+/// how they were trained last.
 
 final class MuscleOverloadPlanFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<MuscleOverloadPlan?>,
-          ({
-            int routineId,
-            DateTime routineStart,
-            DateTime before,
-            PlannedEntries entries,
-          })
+          ({int routineId, DateTime before, PlannedEntries entries})
         > {
   MuscleOverloadPlanFamily._()
     : super(
@@ -136,25 +117,19 @@ final class MuscleOverloadPlanFamily extends $Family
       );
 
   /// The overload per muscle group for the day of [entries] of routine [routineId] in
-  /// the workout started at [before], null unless it is the first session of
-  /// that day since [routineStart] (a programme switch, or the same routine
-  /// started again) and something was trained before it.
+  /// the workout started at [before], null unless something was trained before.
+  /// Offered on every session, whatever the routine and its dates.
   ///
   /// [entries] are the day's planned exercises. Today's muscle groups are
-  /// compared to the session before the switch that overlaps them the most.
+  /// compared to the recent session, of any routine, that overlaps them the most:
+  /// how they were trained last.
 
   MuscleOverloadPlanProvider call({
     required int routineId,
-    required DateTime routineStart,
     required DateTime before,
     required PlannedEntries entries,
   }) => MuscleOverloadPlanProvider._(
-    argument: (
-      routineId: routineId,
-      routineStart: routineStart,
-      before: before,
-      entries: entries,
-    ),
+    argument: (routineId: routineId, before: before, entries: entries),
     from: this,
   );
 

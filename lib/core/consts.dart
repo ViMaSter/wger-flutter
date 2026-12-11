@@ -55,9 +55,14 @@ const TESTSERVER_PASSWORD = 'flutteruser';
 // Weight and repetition units for the workout logs
 const REP_UNIT_REPETITIONS_ID = 1;
 const REP_UNIT_TILL_FAILURE_ID = 2;
+const REP_UNIT_SECONDS_ID = 3;
+const REP_UNIT_MINUTES_ID = 4;
 
 const WEIGHT_UNIT_KG = 1;
 const WEIGHT_UNIT_LB = 2;
+
+/// The logged weight is added on top of the body (0 = bodyweight only), in kg
+const WEIGHT_UNIT_BODY_WEIGHT = 3;
 
 /// Time to locally cache values such as ingredients, etc
 const DAYS_TO_CACHE = 20;

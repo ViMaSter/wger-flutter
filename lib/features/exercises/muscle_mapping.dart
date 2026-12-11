@@ -49,6 +49,13 @@ const muscleOverrides = <String, ({List<String> primary, bool replace})>{
   'ab808c2c-2e84-42bb-a65d-287a06ca7aa2': (primary: ['Lats'], replace: false),
   // Overhead Triceps Extension: wger tags it Trapezius only
   'c5797bdf-1aa1-4d51-9775-c929ec5a2aaf': (primary: ['Triceps'], replace: true),
+  // Reverse Pec Deck: wger tags it Chest; it trains the posterior deltoid
+  // (Franke et al. 2015, J Sports Med Phys Fitness, PMID 24947920)
+  '6b537206-4c1c-40b5-9294-f8a6d88030fb': (primary: ['Shoulders'], replace: true),
+  // Leg Press: wger also tags hamstrings and calves; quadriceps-dominant with
+  // clearly lower hamstring activity than the squat (Escamilla et al. 1998,
+  // Med Sci Sports Exerc 30(4):556-569, PMID 9565938)
+  '66a42396-c207-44da-bc75-758a89d32404': (primary: ['Quads', 'Glutes'], replace: true),
 };
 
 /// The muscle groups an exercise counts towards for overload per muscle

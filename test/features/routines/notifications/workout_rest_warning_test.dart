@@ -58,13 +58,13 @@ void main() {
   RestWarning? buildAt(DateTime now) =>
       buildRestWarning(notifier.state, i18n, now: now, languageCode: 'en');
 
-  test('Sounds 30 seconds before the end of the rest, with the next set', () {
+  test('Sounds 15 seconds before the end of the rest, with the next set', () {
     startRest();
 
     final warning = buildAt(start)!;
 
-    expect(warning.at.isAtSameMomentAs(start.add(const Duration(seconds: 90))), isTrue);
-    expect(warning.title, '30 seconds of rest left');
+    expect(warning.at.isAtSameMomentAs(start.add(const Duration(seconds: 105))), isTrue);
+    expect(warning.title, '15 seconds of rest left');
     expect(warning.body, startsWith('Next: Bench press'));
   });
 
@@ -72,11 +72,11 @@ void main() {
     expect(buildAt(start), isNull);
   });
 
-  test('Nothing once 30 seconds or less are left', () {
+  test('Nothing once 15 seconds or less are left', () {
     startRest();
 
-    expect(buildAt(start.add(const Duration(seconds: 89))), isNotNull);
-    expect(buildAt(start.add(const Duration(seconds: 90))), isNull);
+    expect(buildAt(start.add(const Duration(seconds: 104))), isNotNull);
+    expect(buildAt(start.add(const Duration(seconds: 105))), isNull);
   });
 
   test('Nothing with the alert off', () {
@@ -99,7 +99,7 @@ void main() {
     withClock(Clock.fixed(start), () => notifier.extendRest(const Duration(seconds: 15)));
 
     expect(
-      buildAt(start)!.at.isAtSameMomentAs(start.add(const Duration(seconds: 105))),
+      buildAt(start)!.at.isAtSameMomentAs(start.add(const Duration(seconds: 120))),
       isTrue,
     );
   });

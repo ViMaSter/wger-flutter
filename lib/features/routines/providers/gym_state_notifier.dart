@@ -21,6 +21,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wger/core/consts.dart';
@@ -33,6 +34,7 @@ import 'package:wger/features/routines/models/overload_option.dart';
 import 'package:wger/features/routines/models/page_progress.dart';
 import 'package:wger/features/routines/models/routine.dart';
 import 'package:wger/features/routines/models/set_config_data.dart';
+import 'package:wger/features/routines/models/weight_profile.dart';
 import 'package:wger/features/routines/models/weight_unit.dart';
 import 'package:wger/features/routines/models/workout_progress.dart';
 import 'package:wger/features/routines/providers/gym_log_notifier.dart';
@@ -592,7 +594,7 @@ class GymStateNotifier extends _$GymStateNotifier {
       logNotifier.setRepetitions(overloadSet.repetitions);
       if (overloadSet.weight != null) {
         // An available weight may have more decimals than a log stores
-        logNotifier.setWeight(num.parse(overloadSet.weight!.toStringAsFixed(2)));
+        logNotifier.setWeight(loggableWeight(overloadSet.weight!));
       }
       return;
     }
@@ -647,9 +649,10 @@ class GymStateNotifier extends _$GymStateNotifier {
   }
 
   /// Restarts the countdown of the current timer page so it ends [remaining]
-  /// from now, e.g. to reset it to the minimum or maximum rest of the set.
+  /// from now, e.g. to reset it to the minimum or maximum rest of the set,
+  /// then [preset] is the one the rest bar marks as chosen.
   /// No-op without a countdown (other pages, count-up rest).
-  void resetRest(Duration remaining) {
+  void resetRest(Duration remaining, {RestPreset? preset}) {
     final slotPage = state.getSlotEntryPageByIndex();
     if (slotPage == null || slotPage.type != SlotPageType.timer) {
       return;
@@ -662,6 +665,9 @@ class GymStateNotifier extends _$GymStateNotifier {
     // The rest is stored by its start, see [extendRest]
     final startedAt = clock.now().add(remaining).subtract(duration);
     _updateProgress(slotPage.key, (p) => p.copyWith(timerStartedAt: startedAt));
+    if (preset != null) {
+      ref.read(restPresetCueProvider.notifier).choose(preset, slotPage.key);
+    }
   }
 
   /// Saves the log draft of the current log page, a new set or a correction,
@@ -1146,21 +1152,41 @@ class GymStateNotifier extends _$GymStateNotifier {
     final timerPage = state.getSlotEntryPageByIndex(slotPage.pageIndex + 1);
     final isNewEntry = previousEntry?.id != log?.id;
     if (isNewEntry && timerPage?.type == SlotPageType.timer) {
-      _startRestOn(timerPage!);
+      _startRestOn(timerPage!, log: log);
     }
   }
 
   /// Starts the rest of [timerPage], unless the countdown on screen still
   /// runs: then the new rest ends when that one would have, so only what the
   /// rest belongs to (its minimum and maximum) changes, not the time left.
-  void _startRestOn(SlotPageEntry timerPage) {
+  ///
+  /// A new rest is set to the maximum rest when [log] fell short of the most
+  /// repetitions planned, else to the minimum, see [restPresetAfter].
+  void _startRestOn(SlotPageEntry timerPage, {Log? log}) {
     final now = clock.now();
     final runningEnd = state.restEndsAt;
     final duration = state.restDurationFor(timerPage);
-    final startedAt = runningEnd != null && runningEnd.isAfter(now) && duration != null
-        ? runningEnd.subtract(duration)
+    if (runningEnd != null && runningEnd.isAfter(now) && duration != null) {
+      final startedAt = runningEnd.subtract(duration);
+      _updateProgress(timerPage.key, (p) => p.copyWith(timerStartedAt: startedAt));
+      // The time left stays, so does the length it was set to
+      final cues = ref.read(restPresetCueProvider.notifier);
+      if (cues.state case final cue?) {
+        cues.choose(cue.preset, timerPage.key);
+      }
+      return;
+    }
+
+    final preset = restPresetAfter(timerPage, repetitions: log?.repetitions);
+    final maxRest = timerPage.setConfigData?.maxRestTime;
+    // The rest is stored by its start, see [resetRest]
+    final startedAt = preset == RestPreset.max
+        ? now.add(Duration(seconds: maxRest!.toInt())).subtract(duration!)
         : now;
     _updateProgress(timerPage.key, (p) => p.copyWith(timerStartedAt: startedAt));
+    if (preset != null) {
+      ref.read(restPresetCueProvider.notifier).show(preset, timerPage.key);
+    }
   }
 
   /// Replaces the exercise everywhere in the workout, also where it was added
@@ -1263,5 +1289,48 @@ class GymStateNotifier extends _$GymStateNotifier {
       workoutStart: clock.now(),
     );
     _clearProgress();
+  }
+}
+
+/// The two lengths a rest can be reset to
+enum RestPreset { min, max }
+
+/// Which length the rest on [timerPage] starts with after a set of
+/// [repetitions]: the maximum rest when the set fell short of the most
+/// repetitions planned (the maximum of a range, else the planned number), the
+/// minimum once it reached them. Null for a rest that counts up.
+RestPreset? restPresetAfter(SlotPageEntry timerPage, {num? repetitions}) {
+  final config = timerPage.setConfigData;
+  final minRest = config?.restTime;
+  if (minRest == null) {
+    return null;
+  }
+  final maxRest = config!.maxRestTime;
+  final mostReps = config.maxRepetitions ?? config.repetitions;
+  final fellShort = repetitions != null && mostReps != null && repetitions < mostReps;
+  return fellShort && maxRest != null && maxRest > minRest ? RestPreset.max : RestPreset.min;
+}
+
+/// The length the rest on the timer page `timerKey` was last set to, and
+/// `burstAt` when a checked set picked it, so the rest bar marks the chosen
+/// button and points it out once
+typedef RestPresetCue = ({RestPreset preset, String timerKey, DateTime? burstAt});
+
+final restPresetCueProvider = NotifierProvider<RestPresetCueNotifier, RestPresetCue?>(
+  RestPresetCueNotifier.new,
+);
+
+class RestPresetCueNotifier extends Notifier<RestPresetCue?> {
+  @override
+  RestPresetCue? build() => null;
+
+  /// A checked set started the rest with [preset]
+  void show(RestPreset preset, String timerKey) {
+    state = (preset: preset, timerKey: timerKey, burstAt: clock.now());
+  }
+
+  /// The rest was set to [preset] otherwise, e.g. by hand: marked, no burst
+  void choose(RestPreset preset, String timerKey) {
+    state = (preset: preset, timerKey: timerKey, burstAt: null);
   }
 }

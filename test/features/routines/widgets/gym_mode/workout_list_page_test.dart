@@ -26,13 +26,17 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+import 'package:wger/core/consts.dart';
 import 'package:wger/core/shared_preferences.dart';
 import 'package:wger/features/exercises/models/translation.dart';
 import 'package:wger/features/exercises/providers/exercise_repository.dart';
 import 'package:wger/features/exercises/providers/exercises_notifier.dart';
+import 'package:wger/features/measurements/providers/body_weight_provider.dart';
+import 'package:wger/features/routines/bodyweight_load.dart';
 import 'package:wger/features/routines/models/log.dart';
 import 'package:wger/features/routines/models/overload_option.dart';
 import 'package:wger/features/routines/models/page_progress.dart';
+import 'package:wger/features/routines/models/repetition_unit.dart';
 import 'package:wger/features/routines/models/weight_profile.dart';
 import 'package:wger/features/routines/providers/gym_state_notifier.dart';
 import 'package:wger/features/routines/providers/weight_profiles_notifier.dart';
@@ -58,6 +62,7 @@ class _FakeUrlLauncher extends Fake with MockPlatformInterfaceMixin implements U
 
 @GenerateMocks([WorkoutLogRepository, ExerciseRepository])
 void main() {
+  var bodyWeights = <BodyWeightReading>[];
   late ProviderContainer container;
   late MockWorkoutLogRepository logRepo;
   late List<Log> added;
@@ -70,16 +75,14 @@ void main() {
     added = [];
     logRepo = MockWorkoutLogRepository();
     when(logRepo.getLatestLogByExercise(any)).thenAnswer((_) async => null);
-    // Not the first session of the day since its routine started, no
-    // programme switch
+    // Nothing trained before, nothing to compare the muscle groups with
     when(
-      logRepo.hasLogsForSlotEntries(
-        any,
-        any,
-        since: anyNamed('since'),
+      logRepo.getSessionsBefore(
         before: anyNamed('before'),
+        excludeRoutineId: anyNamed('excludeRoutineId'),
+        excludeSince: anyNamed('excludeSince'),
       ),
-    ).thenAnswer((_) async => true);
+    ).thenAnswer((_) async => []);
     final exerciseRepo = MockExerciseRepository();
     when(
       exerciseRepo.watchAllDrift(),
@@ -107,10 +110,13 @@ void main() {
           : [],
     );
 
+    bodyWeights = [];
     container = ProviderContainer.test(
       overrides: [
         workoutLogRepositoryProvider.overrideWithValue(logRepo),
         exerciseRepositoryProvider.overrideWithValue(exerciseRepo),
+        // Unknown bodyweight unless a test sets readings
+        bodyWeightsKgProvider.overrideWith((ref) async => bodyWeights),
       ],
     );
 
@@ -237,7 +243,13 @@ void main() {
     tester,
   ) async {
     // Unlike the plan (3 × 100 kg): 5 × 95 kg, then 4 × 95 kg
-    when(logRepo.getLastSessionLogsByExercise(1, before: anyNamed('before'))).thenAnswer(
+    when(
+      logRepo.getLastSessionLogsByExercise(
+        1,
+        before: anyNamed('before'),
+        routineId: anyNamed('routineId'),
+      ),
+    ).thenAnswer(
       (_) async => [
         for (final reps in [5, 4])
           Log(exerciseId: 1, repetitions: reps, weight: 95)..weightUnit = testdata.testWeightUnit1,
@@ -295,6 +307,50 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rest-bar-skip')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('rest-bar')), findsNothing);
+  });
+
+  group('checking a set closes the keyboard, no other field takes over', () {
+    bool anyFieldFocused(WidgetTester tester) =>
+        tester.widgetList<EditableText>(find.byType(EditableText)).any((e) => e.focusNode.hasFocus);
+
+    testWidgets('a planned set', (tester) async {
+      await pumpList(tester);
+      final [first, second, ...] = firstExerciseRows;
+      // Focused before, the field focus would return to
+      await tester.showKeyboard(field(second, 'weight'));
+      await tester.enterText(field(first, 'reps'), '5');
+
+      await tester.tap(find.byKey(ValueKey('$first-done')));
+      await tester.pumpAndSettle();
+
+      expect(container.read(gymStateProvider).progressOf(first).done, isTrue);
+      expect(anyFieldFocused(tester), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('a set added with "add set", whose row is replaced', (tester) async {
+      await pumpList(tester);
+      final first = firstExerciseRows.first;
+      final slotEntryId = container
+          .read(gymStateProvider)
+          .logPagesBySlotEntry
+          .first
+          .first
+          .setConfigData!
+          .slotEntryId;
+      await tester.tap(find.byKey(ValueKey('add-set-$slotEntryId')));
+      await tester.pumpAndSettle();
+      final row = 'pending:$slotEntryId:0';
+      await tester.showKeyboard(field(first, 'weight'));
+      await tester.enterText(field(row, 'reps'), '5');
+
+      await tester.tap(find.byKey(ValueKey('$row-done')));
+      await tester.pumpAndSettle();
+
+      expect(added, hasLength(1));
+      expect(anyFieldFocused(tester), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
   });
 
   testWidgets('the rest bar adjusts the countdown like the timer page', (tester) async {
@@ -402,6 +458,99 @@ void main() {
     });
   });
 
+  testWidgets('checking a set short of the reps bursts particles from the max button', (
+    tester,
+  ) async {
+    final now = DateTime.utc(2026, 12, 5, 10);
+    await withClock(Clock.fixed(now), () async {
+      final blocks = container.read(gymStateProvider).logPagesBySlotEntry;
+      for (final page in blocks.first) {
+        page.setConfigData!
+          ..maxRepetitions = 99
+          ..maxRestTime = 180;
+      }
+      await pumpList(tester);
+      expect(find.byKey(const ValueKey('rest-preset-burst')), findsNothing);
+
+      await tester.tap(find.byKey(ValueKey('${firstExerciseRows.first}-done')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      Finder burstIn(String key) => find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byKey(const ValueKey('rest-preset-burst')),
+      );
+      expect(burstIn('rest-bar-max-burst'), findsOneWidget);
+      expect(burstIn('rest-bar-min-burst'), findsNothing);
+      expect(container.read(gymStateProvider).restEndsAt, now.add(const Duration(seconds: 180)));
+
+      // Plays once
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rest-preset-burst')), findsNothing);
+    });
+  });
+
+  group('the chosen rest length stays marked', () {
+    bool chosen(WidgetTester tester, String key) =>
+        tester.widget<IconButton>(find.byKey(ValueKey(key))).isSelected ?? false;
+    Color? background(WidgetTester tester, String key) =>
+        tester.widget<IconButton>(find.byKey(ValueKey(key))).style?.backgroundColor?.resolve({});
+
+    void withRange() {
+      for (final page in container.read(gymStateProvider).logPagesBySlotEntry.first) {
+        page.setConfigData!
+          ..maxRepetitions = 99
+          ..maxRestTime = 180;
+      }
+    }
+
+    testWidgets('after checking a set, in the tonal color, until set by hand', (tester) async {
+      final now = DateTime.utc(2026, 12, 5, 10);
+      await withClock(Clock.fixed(now), () async {
+        withRange();
+        await pumpList(tester);
+        await tester.tap(find.byKey(ValueKey('${firstExerciseRows.first}-done')));
+        await tester.pumpAndSettle();
+
+        final tonal = Theme.of(
+          tester.element(find.byKey(const ValueKey('rest-bar'))),
+        ).colorScheme.secondaryContainer;
+        expect(chosen(tester, 'rest-bar-max'), isTrue);
+        expect(background(tester, 'rest-bar-max'), tonal);
+        expect(chosen(tester, 'rest-bar-min'), isFalse);
+        expect(background(tester, 'rest-bar-min'), isNull);
+
+        // Long after the burst, the mark is still there
+        await tester.pump(const Duration(seconds: 30));
+        expect(chosen(tester, 'rest-bar-max'), isTrue);
+
+        await tester.tap(find.byKey(const ValueKey('rest-bar-min')));
+        await tester.pumpAndSettle();
+        expect(chosen(tester, 'rest-bar-min'), isTrue);
+        expect(chosen(tester, 'rest-bar-max'), isFalse);
+        expect(find.byKey(const ValueKey('rest-preset-burst')), findsNothing);
+      });
+    });
+
+    testWidgets('with reduced motion, without the burst', (tester) async {
+      final now = DateTime.utc(2026, 12, 5, 10);
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await withClock(Clock.fixed(now), () async {
+        withRange();
+        await pumpList(tester);
+        await tester.tap(find.byKey(ValueKey('${firstExerciseRows.first}-done')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(find.byKey(const ValueKey('rest-preset-burst')), findsNothing);
+        expect(chosen(tester, 'rest-bar-max'), isTrue);
+      });
+    });
+  });
+
   testWidgets('without a maximum rest its button is disabled', (tester) async {
     await pumpList(tester);
     await tester.tap(find.byKey(ValueKey('${firstExerciseRows.first}-done')));
@@ -439,6 +588,168 @@ void main() {
     expect(container.read(gymStateProvider).extraLogs[slotEntryId], hasLength(1));
     expect(field('extra:$slotEntryId:0', 'reps'), findsOneWidget);
     expect(field(row, 'reps'), findsNothing);
+  });
+
+  group('an exercise on an assisted machine', () {
+    // Last week, at 90 kg: 2 × 5 with 21 kg of assistance, 69 kg moved per rep
+    setUp(() async {
+      bodyWeights = [(date: DateTime.utc(2026, 1, 1), kg: 90)];
+      when(
+        logRepo.getLastSessionLogsByExercise(
+          any,
+          before: anyNamed('before'),
+          routineId: anyNamed('routineId'),
+        ),
+      ).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] == 1
+            ? [
+                for (var i = 0; i < 2; i++)
+                  Log(exerciseId: 1, repetitions: 5, weight: 21)
+                    ..weightUnit = testdata.testWeightUnit1
+                    ..date = DateTime.utc(2026, 2, 1, 10),
+              ]
+            : [],
+      );
+      final profiles = container.read(weightProfilesProvider.notifier);
+      await profiles.upsertProfile(
+        const WeightProfile(
+          id: 'assist',
+          name: 'Assisted dip',
+          kind: WeightProfileKind.linear,
+          base: 7,
+          step: 7,
+          max: 84,
+          assists: true,
+        ),
+      );
+      await profiles.assign(1, 'assist');
+    });
+
+    // The assigned profile is read from the preferences, which complete in
+    // real time, not in the test's fake clock
+    Future<void> pumpAssisted(WidgetTester tester) async {
+      await pumpList(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the weight column is the assistance', (tester) async {
+      await pumpAssisted(tester);
+
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('header-weight')).first).data,
+        'ASSIST (kg)',
+      );
+    });
+
+    testWidgets('less assistance beats last time, more does not', (tester) async {
+      await pumpAssisted(tester);
+      final [first, second, ...] = firstExerciseRows;
+
+      await tester.enterText(field(first, 'weight'), '14');
+      await tester.enterText(field(second, 'weight'), '28');
+      await tester.pump();
+
+      expect(isGreen(tester, first, 'weight'), isTrue);
+      expect(isGreen(tester, second, 'weight'), isFalse);
+    });
+
+    testWidgets('totals are the load moved', (tester) async {
+      await pumpAssisted(tester);
+      final slotEntryId = container
+          .read(gymStateProvider)
+          .logPagesBySlotEntry
+          .first
+          .first
+          .setConfigData!
+          .slotEntryId;
+
+      expect(
+        tester.widget<Text>(find.byKey(ValueKey('total-previous-$slotEntryId'))).data,
+        endsWith('690'),
+        reason: '2 × 5 × (90 − 21)',
+      );
+    });
+  });
+
+  group('an exercise in seconds with its weight added to the body (a plank)', () {
+    setUp(() {
+      // Last time: 60 s without and 45 s with 5 kg added
+      when(
+        logRepo.getLastSessionLogsByExercise(
+          any,
+          before: anyNamed('before'),
+          routineId: anyNamed('routineId'),
+        ),
+      ).thenAnswer(
+        (invocation) async => invocation.positionalArguments[0] == 1
+            ? [
+                Log(
+                  exerciseId: 1,
+                  repetitions: 60,
+                  weight: 0,
+                  repetitionsUnitId: REP_UNIT_SECONDS_ID,
+                  weightUnitId: WEIGHT_UNIT_BODY_WEIGHT,
+                ),
+                Log(
+                  exerciseId: 1,
+                  repetitions: 45,
+                  weight: 5,
+                  repetitionsUnitId: REP_UNIT_SECONDS_ID,
+                  weightUnitId: WEIGHT_UNIT_BODY_WEIGHT,
+                ),
+              ]
+            : [],
+      );
+      final routine = testdata.getTestRoutine();
+      for (final day in routine.dayDataGym) {
+        for (final config in day.slots.skip(1).expand((slot) => slot.setConfigs)) {
+          config.slotEntryId = 2;
+        }
+        for (final config in day.slots.first.setConfigs) {
+          config
+            ..repetitionsUnitId = REP_UNIT_SECONDS_ID
+            ..repetitionsUnit = const RepetitionUnit(id: REP_UNIT_SECONDS_ID, name: 'Seconds')
+            ..weightUnitId = WEIGHT_UNIT_BODY_WEIGHT;
+        }
+      }
+      final notifier = container.read(gymStateProvider.notifier)
+        ..initData(routine, routine.days.first.id!, 1)
+        ..calculatePages();
+      firstExerciseRows = notifier.state.logPagesBySlotEntry.first.map((p) => p.key).toList();
+    });
+
+    String textOfKey(WidgetTester tester, String key) =>
+        tester.widget<Text>(find.byKey(ValueKey(key)).first).data!;
+
+    testWidgets('headers name the time unit and the added weight', (tester) async {
+      await pumpList(tester);
+
+      expect(textOfKey(tester, 'header-reps'), 'SECONDS');
+      expect(textOfKey(tester, 'header-weight'), '+ WEIGHT (kg)');
+    });
+
+    testWidgets('previous sets read as durations, with the added weight', (tester) async {
+      await pumpList(tester);
+      final [first, second, ...] = firstExerciseRows;
+
+      expect(textOfKey(tester, '$first-previous'), '60 s');
+      expect(textOfKey(tester, '$second-previous'), '+5 × 45 s');
+    });
+
+    testWidgets('an exercise in repetitions keeps its headers', (tester) async {
+      await pumpList(tester);
+
+      // The second exercise is a normal one
+      expect(
+        tester.widgetList<Text>(find.byKey(const ValueKey('header-reps'))).last.data,
+        'REPS',
+      );
+      expect(
+        tester.widgetList<Text>(find.byKey(const ValueKey('header-weight'))).last.data,
+        startsWith('WEIGHT'),
+      );
+    });
   });
 
   group('description, volume and totals', () {
@@ -645,7 +956,13 @@ void main() {
     // Last time 3 × 8 at 100 kg in a range of 6–8, the equipment also has
     // 120 kg: the heavier option is 7 / 7 / 7 at 120 kg (2520 > 2400)
     setUp(() {
-      when(logRepo.getLastSessionLogsByExercise(any, before: anyNamed('before'))).thenAnswer(
+      when(
+        logRepo.getLastSessionLogsByExercise(
+          any,
+          before: anyNamed('before'),
+          routineId: anyNamed('routineId'),
+        ),
+      ).thenAnswer(
         (invocation) async => invocation.positionalArguments[0] == 1
             ? [
                 for (var i = 0; i < 3; i++)
@@ -924,19 +1241,9 @@ void main() {
     });
   });
 
-  testWidgets('after a programme switch, pre-fills the sets that beat the muscle groups', (
-    tester,
-  ) async {
-    // First session of the day since the routine started; before it, the
-    // first exercise was done with 3 × 3 at 105 kg (Glutes and Biceps 945)
-    when(
-      logRepo.hasLogsForSlotEntries(
-        any,
-        any,
-        since: anyNamed('since'),
-        before: anyNamed('before'),
-      ),
-    ).thenAnswer((_) async => false);
+  testWidgets('offers the sets that beat the muscle groups as trained last', (tester) async {
+    // The muscle groups were last trained with 3 × 3 at 105 kg (Glutes and
+    // Biceps 945)
     final previous = DateTime.utc(2024, 10, 30, 17);
     when(
       logRepo.getSessionsBefore(
@@ -968,16 +1275,21 @@ void main() {
     final [first, second, third] = firstExerciseRows;
 
     expect(find.byKey(const ValueKey('programme-switch')), findsOneWidget);
-    expect(find.text('Programme switch'), findsOneWidget);
+    final chipFinder = find.byKey(ValueKey('overload-chip-${_slotEntry(container)}-0'));
+    final chip = tester.widget<ChoiceChip>(chipFinder);
+    expect((chip.label as Text).data, 'Muscle groups');
+    // Offered, the exercise's own smallest step stays the default
+    expect(chip.selected, isFalse);
+
+    await tester.ensureVisible(chipFinder);
+    await tester.tap(chipFinder);
+    await tester.pumpAndSettle();
+
     // 3 × 3 at 105 is only as much, 107.5 on every set beats it
     for (final row in [first, second, third]) {
       expect((textOf(tester, row, 'weight'), textOf(tester, row, 'reps')), ('107.5', '3'));
     }
-    final chip = tester.widget<ChoiceChip>(
-      find.byKey(ValueKey('overload-chip-${_slotEntry(container)}-0')),
-    );
-    expect((chip.label as Text).data, 'Muscle groups');
-    expect(chip.selected, isTrue);
+    expect(tester.widget<ChoiceChip>(chipFinder).selected, isTrue);
   });
 }
 

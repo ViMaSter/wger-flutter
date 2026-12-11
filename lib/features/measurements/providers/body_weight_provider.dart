@@ -16,6 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:wger/features/measurements/models/measurement_category.dart';
 import 'package:wger/features/measurements/providers/measurement_repository.dart';
@@ -35,3 +36,10 @@ part 'body_weight_provider.g.dart';
 Stream<MeasurementCategory?> bodyWeightCategoryOnly(Ref ref) {
   return ref.read(measurementRepositoryProvider).watchOfficialBodyWeightCategory();
 }
+
+/// Every reading of the official body weight in kg, oldest first, for the
+/// load of exercises that depend on bodyweight. See
+/// [MeasurementRepository.getBodyWeightsKg].
+final bodyWeightsKgProvider = FutureProvider.autoDispose<List<({DateTime date, double kg})>>(
+  (ref) => ref.read(measurementRepositoryProvider).getBodyWeightsKg(),
+);

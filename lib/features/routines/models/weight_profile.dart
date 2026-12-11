@@ -67,6 +67,11 @@ sealed class WeightProfile with _$WeightProfile {
     /// Add-ons of a [WeightProfileKind.linear] stack, each usable once. Repeat
     /// an entry for several of the same size, e.g. [0.625, 0.625].
     @Default([]) List<num> bonus,
+
+    /// Whether the equipment helps instead of loading, e.g. the counterweight
+    /// of an assisted dip or pull-up machine. The load of a set is then the
+    /// bodyweight minus the logged weight (LoadSpace in bodyweight_load.dart).
+    @Default(false) bool assists,
   }) = _WeightProfile;
 
   const WeightProfile._();
@@ -149,6 +154,21 @@ sealed class WeightProfilesState with _$WeightProfilesState {
 /// Weights closer than this are the same weight
 const weightTolerance = 0.001;
 
+/// Logs store two decimals (the server's DecimalField), so an achievable weight
+/// of 5.625 (a 0.625 add-on) is logged as 5.63. A weight at most this far from
+/// an achievable one is that weight, see [loadoutFor].
+const loggedWeightTolerance = 0.005;
+
+/// [weight] as a log stores it: the closest weight with two decimals, half up
+/// (5.625 → 5.63, 1.875 → 1.88, 0.3125 → 0.31). Computed in ten-thousandths, so
+/// float noise neither rounds twice nor tips a half the wrong way.
+num loggableWeight(num weight) {
+  final tenThousandths = (weight * 10000).round();
+  final sign = tenThousandths < 0 ? -1 : 1;
+  final hundredths = (tenThousandths.abs() + 50) ~/ 100;
+  return sign * hundredths / 100;
+}
+
 /// Plates per side and the total [achievableWeights] considers for
 /// [WeightProfileKind.plates], beyond that nobody loads a bar
 const maxPlatesPerSide = 8;
@@ -204,27 +224,42 @@ List<num> achievableWeights(WeightProfile profile) {
   return [for (final u in sorted) _fromUnits(u)];
 }
 
+/// The offsets in thousandths within [loggedWeightTolerance], nearest first:
+/// 0, −1, 1, −2, 2, … −5, 5
+final _offsets = [
+  0,
+  for (var d = 1; d <= (loggedWeightTolerance * 1000).round(); d++) ...[-d, d],
+];
+
 /// How to load [profile] for [weight], with the fewest plates or add-ons.
-/// Null if [weight] isn't one of its weights within [weightTolerance].
+///
+/// [weight] may be as a log stores it, with two decimals: the loadout is that
+/// of the closest achievable weight within [loggedWeightTolerance], so 5.63
+/// on a stack with 0.625 add-ons is the 5 pin plus one add-on, and the
+/// loadout's [Loadout.total] is the exact 5.625. Null if no achievable weight
+/// is that close.
 Loadout? loadoutFor(WeightProfile profile, num weight) {
   final target = _units(weight);
   switch (profile.kind) {
     case WeightProfileKind.fixed:
-      final match = profile.fixed.where((f) => (_units(f) - target).abs() <= 1).firstOrNull;
+      final candidates =
+          profile.fixed.where((f) => (_units(f) - target).abs() <= _offsets.last).toList()
+            ..sort((a, b) => (_units(a) - target).abs().compareTo((_units(b) - target).abs()));
+      final match = candidates.firstOrNull;
       return match == null
           ? null
           : Loadout(kind: WeightProfileKind.fixed, fixed: match, pair: profile.pair);
 
     case WeightProfileKind.plates:
       final base = _units(profile.base);
-      final rest = target - base;
-      // Odd thousandths can't be split evenly, one more or less is within the
-      // tolerance
-      for (final both in [rest, rest - 1, rest + 1]) {
+      final plates = _positiveUnits(profile.plates).toSet().toList();
+      for (final offset in _offsets) {
+        final both = target + offset - base;
+        // Odd thousandths can't be split evenly over both sides
         if (both < 0 || both.isOdd) {
           continue;
         }
-        final perSide = _fewestPlates(_positiveUnits(profile.plates).toSet().toList(), both ~/ 2);
+        final perSide = _fewestPlates(plates, both ~/ 2);
         if (perSide != null) {
           return Loadout(
             kind: WeightProfileKind.plates,
@@ -241,18 +276,19 @@ Loadout? loadoutFor(WeightProfile profile, num weight) {
       // Subsets by the number of add-ons, so the first match uses the fewest
       final masks = List.generate(1 << bonus.length, (m) => m)
         ..sort((a, b) => _bitCount(a).compareTo(_bitCount(b)));
-      for (final mask in masks) {
-        final addOns = [
-          for (var i = 0; i < bonus.length; i++)
-            if (mask & (1 << i) != 0) bonus[i],
-        ];
-        final pin = target - addOns.fold<int>(0, (sum, a) => sum + a);
-        for (final candidate in [pin, pin - 1, pin + 1]) {
-          if (stack.contains(candidate)) {
+      // The closest weight first, then the fewest add-ons for it
+      for (final offset in _offsets) {
+        for (final mask in masks) {
+          final addOns = [
+            for (var i = 0; i < bonus.length; i++)
+              if (mask & (1 << i) != 0) bonus[i],
+          ];
+          final pin = target + offset - addOns.fold<int>(0, (sum, a) => sum + a);
+          if (stack.contains(pin)) {
             return Loadout(
               kind: WeightProfileKind.linear,
               base: profile.base,
-              pin: _fromUnits(candidate),
+              pin: _fromUnits(pin),
               addOns: [for (final a in addOns..sort((a, b) => b.compareTo(a))) _fromUnits(a)],
             );
           }

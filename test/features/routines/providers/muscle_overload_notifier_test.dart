@@ -53,7 +53,6 @@ final _pulldown = _exercise(20, 'Lats');
 @GenerateMocks([WorkoutLogRepository, ExerciseRepository])
 void main() {
   // The new routine starts on a Sunday, the first workout is on Monday
-  final routineStart = DateTime(2026, 11, 29);
   final before = DateTime(2026, 11, 30, 18);
   late MockWorkoutLogRepository repo;
   late ProviderContainer container;
@@ -156,7 +155,6 @@ void main() {
   Future<MuscleOverloadPlan?> read() => container.read(
     muscleOverloadPlanProvider(
       routineId: 4,
-      routineStart: routineStart,
       before: before,
       entries: todaysPushDay,
     ).future,
@@ -179,7 +177,7 @@ void main() {
     expect(plan.targets.map((t) => t.reached), everyElement(isTrue));
   });
 
-  test('leaves out the current run of the routine from its start day on', () async {
+  test('compares with every earlier session, this routine and its dates included', () async {
     await read();
 
     final sessionsCall = verify(
@@ -189,23 +187,10 @@ void main() {
         excludeSince: captureAnyNamed('excludeSince'),
       ),
     ).captured;
-    expect(sessionsCall, [before, 4, DateTime(2026, 11, 29)]);
-    final trainedCall = verify(
-      repo.hasLogsForSlotEntries(
-        4,
-        captureAny,
-        since: captureAnyNamed('since'),
-        before: captureAnyNamed('before'),
-      ),
-    ).captured;
-    expect(trainedCall, [
-      [1, 2, 3],
-      DateTime(2026, 11, 29),
-      before,
-    ]);
+    expect(sessionsCall, [before, null, null]);
   });
 
-  test('is null once the day was trained since the routine started', () async {
+  test('is offered on a day already trained in this routine too', () async {
     when(
       repo.hasLogsForSlotEntries(
         any,
@@ -215,7 +200,7 @@ void main() {
       ),
     ).thenAnswer((_) async => true);
 
-    expect(await read(), isNull);
+    expect(await read(), isNotNull);
   });
 
   test('is null without anything trained before', () async {
